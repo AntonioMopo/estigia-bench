@@ -35,6 +35,7 @@ suites:
 - S6_kv_cache
 - S7_scenario
 - S8_soak
+- S10_pass
 s0:
   membw_mb: 128
   membw_procs: 4
@@ -85,3 +86,15 @@ s9:
   prompt_tokens: 128
   output_tokens: 64
   reps: 3
+s10:
+  bank_file: prompts/banco_v1.json
+  system_file: prompts/reference_v1.json
+  open_s: 2
+  chat_s: 30
+  close_before_los_s: 3
+  num_predict: 64
+  passes: 1
+  cooldown_between_passes_max_s: 10
+  profiles:
+    uso_real: 3.0
+    educativo: 1.2

@@ -12,6 +12,44 @@ What it gives you, with a fixed method so two runs are actually comparable:
 * a measured memory-bandwidth roofline, so you know how much headroom software can still buy;
 * a `method_hash` that changes whenever the method changes — the dashboard refuses to compare across it.
 
+## Method v1.0 (Estigia, December 2026)
+
+`config.yaml` is now **method v1.0**, frozen until June 2027 (phase 0 is kept in `config_v1_fase0.yaml`).
+Every change and its reason is in the decision log (`DECISIONES.md`, D1–D26, in the Pluton Drive).
+
+| Order | Suite | What it measures | v1.0 |
+| --- | --- | --- | --- |
+| 1 | S0_system | memory bandwidth and storage read (the board alone) | 3 and 4 processes, median, contamination check |
+| 2 | S1_idle | idle power | median idle temperature; net energy in the report |
+| 3 | S2_load | model load (cold / warm) and Ollama service start | load energy, cold-load warning |
+| 4 | S3_prefill | prompt processing speed | 3-point calibration + warmup correction, context guard |
+| 5 | S4_generation | generation speed | unchanged |
+| 6 | S5_matrix | prompt × output grid | 4×4, adds the real operating point (160, 128) |
+| 7 | S8_soak | thermal characterization | starts cold, heating + cooling curves, duty cycles |
+| 8 | S9_threads | cost of 3 threads | 3 threads with the free core busy; table in the report |
+| 9 | S10_pass | **a real satellite pass** (ConOps) | new: cold start, open-loop arrivals, conversations, losses at LOS |
+| 10 | S11_concurrency | several users at once | new: 1/2/4 users, queue vs parallel |
+
+S6/S7 are replaced by S10. The question bank is `prompts/banco_v1.json` (96 questions, 10 topics, 2 profiles).
+
+Run on the CM5 (always with sudo: cold loads, storage read and service start need it):
+
+```bash
+sudo -v
+sudo ~/estigia-venv/bin/python bench.py run --model franciscobdl/estigia3:latest \
+     --ambient-c 22.5 --note "no fan, flight heatsink" --stage v1.0-baseline
+```
+
+S11 once per server mode, then compare:
+
+```bash
+sudo tools/ollama_parallel.sh 1   # queue
+sudo ~/estigia-venv/bin/python bench.py run --model ... --ambient-c ... --suites S11_concurrency --stage s11-queue
+sudo tools/ollama_parallel.sh 4   # parallel
+sudo ~/estigia-venv/bin/python bench.py run --model ... --ambient-c ... --suites S11_concurrency --stage s11-parallel
+python tools/compare_s11.py runs/<queue run> runs/<parallel run>
+```
+
 ## Install
 
 Python 3.10 or newer. On each board:

@@ -105,7 +105,7 @@ class Series:
 # --------------------------------------------------------------------------- #
 METRICS = ["p_actual", "n_actual", "ttft_s", "e2e_s", "pp_tps_backend", "tg_tps_backend",
            "tg_tps_client", "itl_p50_ms", "itl_p95_ms", "prompt_eval_s", "eval_s",
-           "energy_j", "energy_prefill_j", "energy_decode_j", "j_per_token", "power_prefill_w",
+           "energy_j", "energy_net_j", "energy_prefill_j", "energy_decode_j", "j_per_token", "power_prefill_w",
            "power_decode_w", "cpu_prefill_pct", "cpu_decode_pct", "rss_peak_mb",
            "words", "words_per_s", "tokens_per_word",
            "ram_peak_mb", "prefill_share", "temp_end_c", "freq_min_mhz"]
@@ -155,7 +155,9 @@ def external_power(run_dir: Path, samples: list[dict]) -> dict | None:
             "samples_covered_pct": round(100 * covered / len(samples), 1)}
 
 
-def enrich(reqs: list[dict], samples: list[dict]):
+def enrich(reqs: list[dict], samples: list[dict], idle_w: float | None = None):
+    """idle_w: power with the model loaded and waiting (S1). With it, the NET energy of each
+    request = gross energy - idle_w x duration, i.e. what answering costs on top of being on."""
     pw = Series([s["t_mono"] for s in samples], [s.get("power_w") for s in samples])
     by_req = defaultdict(list)
     for s in samples:
@@ -165,7 +167,13 @@ def enrich(reqs: list[dict], samples: list[dict]):
         ts, tf, te = r.get("t_send"), r.get("t_first"), r.get("t_end")
         if ts is None or te is None:
             continue
+        if r.get("concurrent"):
+            # Overlapping requests (S10 queues, S11): a per-request integral would count the same
+            # joules several times. Their energy is reported per pass / per level instead.
+            continue
         r["energy_j"] = pw.integral(ts, te)
+        r["energy_net_j"] = (r["energy_j"] - idle_w * (te - ts)) \
+            if r["energy_j"] is not None and idle_w is not None else None
         r["energy_prefill_j"] = pw.integral(ts, tf) if tf else None
         r["energy_decode_j"] = pw.integral(tf, te) if tf else None
         r["power_prefill_w"] = pw.mean(ts, tf) if tf else None
@@ -229,12 +237,17 @@ def idle_summary(samples: list[dict]) -> list[dict]:
 
 def load_summary(reqs):
     out = {}
+    st_ = [r for r in reqs if r["suite"] == "S2_load" and r["variant"] == "server_start"]
+    if st_:
+        out["server_start"] = {"server_start_s": stats(r.get("server_start_s") for r in st_),
+                               "energy_j": stats(r.get("energy_j") for r in st_)}
     for mode in ("cold", "warm"):
         rs = [r for r in reqs if r["suite"] == "S2_load" and r["variant"] == mode]
         if rs:
             out[mode] = {"load_client_s": stats(r.get("load_client_s") for r in rs),
                          "load_backend_s": stats(r.get("load_backend_s") for r in rs),
-                         "ram_delta_mb": stats(r.get("ram_delta_mb") for r in rs)}
+                         "ram_delta_mb": stats(r.get("ram_delta_mb") for r in rs),
+                         "energy_j": stats(r.get("energy_j") for r in rs)}
     return out
 
 
@@ -251,6 +264,8 @@ def _med(g, m):
 
 def model_bytes(card: dict) -> int | None:
     g = card.get("gguf") or {}
+    if g.get("bytes_per_token"):        # v1.0 (D26): without token_embd when it is not tied
+        return g["bytes_per_token"]
     if g.get("tensor_bytes"):
         return g["tensor_bytes"]
     try:
@@ -264,7 +279,9 @@ def model_bytes(card: dict) -> int | None:
 
 
 def roofline(groups, card, extras):
-    bw = (extras.get("membw") or {}).get("gbps_best")
+    m = extras.get("membw") or {}
+    # v1.0: flight ceiling = median with 3 processes; old runs only have gbps_best (4 processes)
+    bw = m.get(m.get("ceiling_stat", "gbps_best")) or m.get("gbps_best")
     mb = model_bytes(card)
     s4 = [g for g in groups if g["suite"] == "S4_generation" and g.get("tg_tps_client")]
     ref = min(s4, key=lambda g: abs((g["n_target"] or 0) - 128)) if s4 else None
@@ -277,23 +294,114 @@ def roofline(groups, card, extras):
             "sanity_ok": (tg * mb / 1e9 <= bw * 1.05) if tg and mb and bw else None}
 
 
-def soak_summary(reqs):
-    rs = sorted([r for r in reqs if r["suite"] == "S8_soak" and not r.get("error")
-                 and r.get("t_send")], key=lambda r: r["t_send"])
+def soak_summary(reqs, samples=None, extras=None):
+    """S8 (D22): drop = last minute vs the first 30 s FROM COLD; cooling and duty cycles."""
+    rs = sorted([r for r in reqs if r["suite"] == "S8_soak" and (r.get("variant") == "soak" or str(r.get("variant", "")).startswith("P"))
+                 and not r.get("error") and r.get("t_send")], key=lambda r: r["t_send"])
     if len(rs) < 4:
         return None
     t0 = rs[0]["t_send"]
-    first = [r["tg_tps_client"] for r in rs if r["t_send"] - t0 <= 60 and r.get("tg_tps_client")]
+    first = [r["tg_tps_client"] for r in rs if r["t_send"] - t0 <= 30 and r.get("tg_tps_client")]
     tend = rs[-1]["t_send"]
     last = [r["tg_tps_client"] for r in rs if tend - r["t_send"] <= 60 and r.get("tg_tps_client")]
     a, b = (st.median(first) if first else None), (st.median(last) if last else None)
-    return {"duration_s": round(rs[-1]["t_end"] - t0, 1), "requests": len(rs),
-            "tg_first_min": a, "tg_last_min": b,
-            "drop_pct": (100 * (a - b) / a) if a and b else None,
-            "temp_max_c": max((r["temp_end_c"] for r in rs if r.get("temp_end_c") is not None),
-                              default=None),
-            "freq_min_mhz": min((r.get("freq_min_mhz") or 1e9) for r in rs) if any(
-                r.get("freq_min_mhz") for r in rs) else None}
+    thr = [r for r in rs if any(f.startswith("throttling") for f in r.get("flags", []))]
+    out = {"duration_s": round(rs[-1]["t_end"] - t0, 1), "requests": len(rs),
+           "tg_first_30s": a, "tg_last_min": b, "tg_first_min": a,
+           "drop_pct": (100 * (a - b) / a) if a and b else None,
+           "start_temp_c": (extras or {}).get("s8", {}).get("start_temp_c"),
+           "temp_max_c": max((r["temp_end_c"] for r in rs if r.get("temp_end_c") is not None),
+                             default=None),
+           "time_to_throttling_s": round(thr[0]["t_send"] - t0, 1) if thr else None,
+           "freq_min_mhz": min((r.get("freq_min_mhz") or 1e9) for r in rs) if any(
+               r.get("freq_min_mhz") for r in rs) else None}
+    # Cooling curve: temperature 0, 1, 2 and 5 min after stopping
+    cool = [s for s in (samples or []) if s.get("phase") == "s8_cooling" and s.get("temp_c") is not None]
+    if cool:
+        c0 = cool[0]["t_mono"]
+        def t_at(m):
+            pts = [s for s in cool if s["t_mono"] - c0 <= m * 60]
+            return pts[-1]["temp_c"] if pts else None
+        out["cooling_temp_c"] = {f"{m}min": t_at(m) for m in (0, 1, 2, 5)}
+    # Duty cycles: generation speed and peak temperature per cycle
+    cyc = {}
+    for r in reqs:
+        if r["suite"] == "S8_soak" and str(r.get("variant", "")).startswith("cycle") and not r.get("error"):
+            cyc.setdefault(r["variant"], []).append(r)
+    if cyc:
+        out["cycles"] = [{"cycle": k, "tg_tps": st.median([r["tg_tps_client"] for r in v if r.get("tg_tps_client")] or [0]),
+                          "temp_max_c": max((r.get("temp_end_c") or 0) for r in v)}
+                         for k, v in sorted(cyc.items(), key=lambda kv: int(kv[0][5:]))]
+    return out
+
+
+def s10_summary(reqs, samples, extras):
+    """S10 per profile (D24): served / lost, user waits (p50, p95), load, energy per pass."""
+    passes = extras.get("s10_passes") or []
+    if not passes:
+        return None
+    pw = Series([x["t_mono"] for x in samples], [x.get("power_w") for x in samples]) if samples else None
+    tp = Series([x["t_mono"] for x in samples], [x.get("temp_c") for x in samples]) if samples else None
+
+    def pct(v, q):
+        v = sorted(x for x in v if x is not None)
+        if not v:
+            return None
+        k = (len(v) - 1) * q
+        lo, hi = int(k), min(int(k) + 1, len(v) - 1)
+        return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+    out = []
+    for prof in dict.fromkeys(p["profile"] for p in passes):
+        ps = [p for p in passes if p["profile"] == prof]
+        rs = [r for r in reqs if r["suite"] == "S10_pass" and r.get("variant") == prof]
+        served = [r for r in rs if r.get("served")]
+        e = [pw.integral(p["t0_perf"], p["t0_perf"] + p["t_los_s"]) for p in ps] if pw else []
+        e = [x for x in e if x is not None]
+        tmax = []
+        if tp:
+            for p in ps:
+                v = [x.get("temp_c") for x in samples if x.get("temp_c") is not None and
+                     p["t0_perf"] <= x["t_mono"] <= p["t0_perf"] + p["t_los_s"]]
+                if v:
+                    tmax.append(max(v))
+        out.append({
+            "profile": prof, "passes": len(ps),
+            "questions_per_pass": st.mean([p["questions"] for p in ps]),
+            "followups_per_pass": st.mean([p.get("followups", 0) for p in ps]),
+            "served_pct": 100 * len(served) / len(rs) if rs else None,
+            "lost_per_pass": st.mean([p["lost"] for p in ps]),
+            "ttft_p50_s": pct([r.get("user_ttft_s") for r in served], .5),
+            "ttft_p95_s": pct([r.get("user_ttft_s") for r in served], .95),
+            "e2e_p50_s": pct([r.get("user_e2e_s") for r in served], .5),
+            "e2e_p95_s": pct([r.get("user_e2e_s") for r in served], .95),
+            "load_s": st.median([p["load_s"] for p in ps]),
+            "load_modes": sorted({p.get("load_mode", "?") for p in ps}),
+            "energy_per_pass_j": st.median(e) if e else None,
+            "temp_max_c": max(tmax) if tmax else None})
+    return out
+
+
+def s11_summary(reqs, samples, extras):
+    """S11 per level (D25): per-user waits and speed, total tok/s, energy per answer."""
+    levels = extras.get("s11_levels") or []
+    if not levels:
+        return None
+    pw = Series([x["t_mono"] for x in samples], [x.get("power_w") for x in samples]) if samples else None
+    out = []
+    for lv in levels:
+        rs = [r for r in reqs if r["suite"] == "S11_concurrency" and r.get("variant") == f"users{lv['users']}"
+              and not r.get("error")]
+        ttft = sorted(r["ttft_s"] for r in rs if r.get("ttft_s") is not None)
+        tg = [r["tg_tps_client"] for r in rs if r.get("tg_tps_client")]
+        e = pw.integral(lv["t_start"], lv["t_end"]) if pw else None
+        out.append({"users": lv["users"], "server_parallel": lv.get("server_parallel"),
+                    "answers": lv["answers"], "aggregate_tps": lv.get("aggregate_tps"),
+                    "ttft_p50_s": ttft[len(ttft) // 2] if ttft else None,
+                    "ttft_p95_s": ttft[min(len(ttft) - 1, int(0.95 * (len(ttft) - 1) + 0.5))] if ttft else None,
+                    "user_tps": st.median(tg) if tg else None,
+                    "energy_per_answer_j": (e / lv["answers"]) if e and lv["answers"] else None})
+    return out
 
 
 def diagnosis(groups, roof, soak, meta, reqs):
@@ -393,7 +501,9 @@ def markdown(summary) -> str:
     ld, ex = summary["load"], summary["extras"]
     L += ["", "## Model load", "", "| Load | Value |", "| --- | --- |",
           f"| Cold (s) | {_fmt((ld.get('cold') or {}).get('load_client_s'))} |",
+          f"| Cold, energy (J) | {_fmt((ld.get('cold') or {}).get('energy_j'), 1)} |",
           f"| Warm (s) | {_fmt((ld.get('warm') or {}).get('load_client_s'))} |",
+          f"| Server start (s) | {_fmt((ld.get('server_start') or {}).get('server_start_s'))} |",
           f"| RAM added (MB) | {_fmt((ld.get('warm') or {}).get('ram_delta_mb'), 0)} |",
           f"| Storage read (MB/s) | {_fmt((ex.get('storage_read') or {}).get('mbps'), 1)} |"]
 
@@ -410,9 +520,10 @@ def markdown(summary) -> str:
         L.append(f"| {g['n_target']} | {_fmt(g['n_actual'], 0)} | {_fmt(g['tg_tps_backend'])} | "
                  f"{_fmt(g['tg_tps_client'])} | {_fmt(g['itl_p50_ms'], 1)} / {_fmt(g['itl_p95_ms'], 1)} |")
 
-    L += ["", "## Reference scenario (S6, S7)", "",
-          "| Variant | Prompt tokens | Output tokens | TTFT (s) | Backend prefill (s) | Backend generation (s) | End to end (s) | % in prefill | Words/s |",
-          "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    if any(g["suite"] in ("S6_kv_cache", "S7_scenario") for g in groups):   # phase 0 runs only
+        L += ["", "## Reference scenario (S6, S7)", "",
+              "| Variant | Prompt tokens | Output tokens | TTFT (s) | Backend prefill (s) | Backend generation (s) | End to end (s) | % in prefill | Words/s |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for suite, var, label in (("S6_kv_cache", "cold", "Cold KV cache"),
                               ("S6_kv_cache", "warm", "Warm KV cache"),
                               ("S7_scenario", "production", "Production as is")):
@@ -439,7 +550,52 @@ def markdown(summary) -> str:
     sk = summary.get("soak")
     if sk:
         L += [f"| Generation drop under continuous load (%) | {_fmt(sk['drop_pct'], 1)} |",
-              f"| Peak temperature under continuous load (°C) | {_fmt(sk['temp_max_c'], 1)} |"]
+              f"| Peak temperature under continuous load (°C) | {_fmt(sk['temp_max_c'], 1)} |",
+              f"| Soak start temperature (°C) | {_fmt(sk.get('start_temp_c'), 1)} |",
+              f"| Time to throttling (s) | {_fmt(sk.get('time_to_throttling_s'), 0)} |"]
+        ct = sk.get("cooling_temp_c") or {}
+        if ct:
+            L += [f"| Cooling: temperature at 0 / 1 / 2 / 5 min (°C) | "
+                  f"{' / '.join(_fmt(ct.get(k), 1) for k in ('0min', '1min', '2min', '5min'))} |"]
+        for c in sk.get("cycles") or []:
+            L += [f"| Duty {c['cycle']}: generation (tok/s) · peak (°C) | "
+                  f"{_fmt(c['tg_tps'], 2)} · {_fmt(c['temp_max_c'], 1)} |"]
+    s10 = summary.get("s10")
+    if s10:
+        L += ["", "## Satellite pass (S10)", "",
+              "| Profile | Passes | Questions/pass (follow-ups) | Served | Lost/pass | TTFT p50 · p95 (s) | "
+              "Total p50 · p95 (s) | Load (s) | Energy/pass (J) | Peak (°C) |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for x in s10:
+            L.append(f"| {x['profile']} | {x['passes']} | {_fmt(x['questions_per_pass'], 1)} "
+                     f"({_fmt(x['followups_per_pass'], 1)}) | {_fmt(x['served_pct'], 0, ' %')} | "
+                     f"{_fmt(x['lost_per_pass'], 1)} | {_fmt(x['ttft_p50_s'], 1)} · {_fmt(x['ttft_p95_s'], 1)} | "
+                     f"{_fmt(x['e2e_p50_s'], 1)} · {_fmt(x['e2e_p95_s'], 1)} | {_fmt(x['load_s'], 1)} "
+                     f"({'/'.join(x['load_modes'])}) | {_fmt(x['energy_per_pass_j'], 0)} | {_fmt(x['temp_max_c'], 1)} |")
+        L += ["", "TTFT and total time are measured from the moment the question ARRIVES (queueing "
+              "included), which is what the user waits. Energy per pass: from switch-on to LOS."]
+    s11 = summary.get("s11")
+    if s11:
+        L += ["", "## Several users at once (S11)", "",
+              "| Users | Server parallel | Answers | Total (tok/s) | Per user (tok/s) | TTFT p50 · p95 (s) | Energy/answer (J) |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
+        for x in s11:
+            L.append(f"| {x['users']} | {x['server_parallel']} | {x['answers']} | {_fmt(x['aggregate_tps'], 2)} | "
+                     f"{_fmt(x['user_tps'], 2)} | {_fmt(x['ttft_p50_s'], 1)} · {_fmt(x['ttft_p95_s'], 1)} | "
+                     f"{_fmt(x['energy_per_answer_j'], 1)} |")
+        L += ["", "Run S11 once per server mode (tools/ollama_parallel.sh 1 / 4) and compare both runs "
+              "with tools/compare_s11.py."]
+    s9 = [g for g in groups if g["suite"] == "S9_threads"]
+    if s9:
+        L += ["", "## Threads (S9): cost of the flight requirement", "",
+              "| Variant | TTFT (s) | Generation (tok/s) | Power generating (W) | Energy per answer (J) | J per token |",
+              "| --- | --- | --- | --- | --- | --- |"]
+        for g in sorted(s9, key=lambda g: str(g["variant"])):
+            L.append(f"| {g['variant']} | {_fmt(g['ttft_s'], 2)} | {_fmt(g['tg_tps_client'], 2)} | "
+                     f"{_fmt(g['power_decode_w'], 2)} | {_fmt(g['energy_j'], 1)} | {_fmt(g['j_per_token'], 3)} |")
+        if any("_bg-" in str(g["variant"]) for g in s9):
+            L += ["", "In the `_bg-` variants the power and energy also include the simulated satellite "
+                  "load on the free core: compare their SPEED with `threads3`, not their energy."]
     rf = summary["roofline"]
     L += ["", "## Physical ceiling", "", "| Item | Value |", "| --- | --- |",
           f"| Measured bandwidth (GB/s) | {_fmt(rf['membw_gbps'])} |",
@@ -473,15 +629,42 @@ def build(run_dir: Path) -> dict:
         extras["power_source"] = ext
     elif not (meta.get("plan") or {}).get("power", {}).get("source") in (None, "none"):
         extras.setdefault("power_source", {"source": (meta.get("plan") or {}).get("power", {}).get("source")})
-    enrich(reqs, samples)
+    idle = idle_summary(samples)
+    idle_w = next((x["power_w"] for x in idle if x["label"] == "model_loaded"), None)
+    enrich(reqs, samples, idle_w)
     groups = group(reqs)
     roof = roofline(groups, card, extras)
-    soak = soak_summary(reqs)
+    soak = soak_summary(reqs, samples, extras)
+    s10 = s10_summary(reqs, samples, extras)
+    s11 = s11_summary(reqs, samples, extras)
     diag = diagnosis(groups, roof, soak, meta, reqs)
 
     warnings = []
     if meta.get("is_demo"):
         warnings.append("DEMO DATA: not measured on real hardware.")
+    pcfg = (meta.get("plan") or {}).get("power", {}) or {}
+    if pcfg.get("source") == "pmic" and float(pcfg.get("calib_a", 1)) == 1.0 and \
+            float(pcfg.get("calib_b", 0)) == 0.0:
+        warnings.append("Power not calibrated: the PMIC only sees the board rails, so every energy "
+                        "figure is BELOW the real input power. Calibrate once with a USB-C meter "
+                        "(power.calib_a / calib_b in config.yaml).")
+    if "S2_load" in (meta.get("suites") or []) and \
+            not any(r["suite"] == "S2_load" and r.get("variant") == "cold" for r in reqs):
+        warnings.append("S2: no COLD load measured (needs sudo). In flight every pass starts with a "
+                        "cold load from the eMMC: rerun with sudo.")
+    warm_passes = [p for p in extras.get("s10_passes", []) if p.get("load_mode") == "warm"]
+    if warm_passes:
+        warnings.append(f"S10: {len(warm_passes)} pass(es) started with a WARM load (no sudo): "
+                        "faster than in flight, rerun with sudo.")
+    if meta.get("backend") == "ollama" and any(x in (meta.get("suites") or []) for x in ("S10_pass", "S11_concurrency")) \
+            and "OLLAMA_NUM_PARALLEL" not in (meta.get("server_env") or {}):
+        warnings.append("OLLAMA_NUM_PARALLEL could not be read: it decides whether simultaneous "
+                        "questions queue or run together, so S10/S11 may not be comparable. Set it "
+                        "explicitly in the Ollama service.")
+    chk = extras.get("membw_check") or {}
+    if chk.get("contaminated"):
+        warnings.append(f"S0: memory bandwidth {chk['drop_pct']} % below the reference "
+                        f"({chk['ref_gbps']} GB/s): the run may be contaminated by another process.")
     if meta.get("allow_placeholder"):
         warnings.append("S6/S7 measured with the placeholder reference prompt: not valid for the baseline.")
     if not any(s.get("power_w") is not None for s in samples):
@@ -502,8 +685,8 @@ def build(run_dir: Path) -> dict:
         warnings.append(f"{len(errors)} requests failed (excluded).")
 
     summary = {"meta": meta, "card": card, "extras": extras, "groups": groups,
-               "idle": idle_summary(samples), "load": load_summary(reqs), "roofline": roof,
-               "soak": soak, "diagnosis": diag, "warnings": warnings}
+               "idle": idle, "load": load_summary(reqs), "roofline": roof,
+               "soak": soak, "s10": s10, "s11": s11, "diagnosis": diag, "warnings": warnings}
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
     (run_dir / "baseline_tables.md").write_text(markdown(summary), encoding="utf-8")
 

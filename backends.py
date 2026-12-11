@@ -59,6 +59,7 @@ class Backend:
         raise NotImplementedError
 
     def generate(self, prompt: str, n_predict: int, *, system: str | None = None,
+                 history: list | None = None,
                  chat: bool = False, raw: bool = True, cache: bool = True,
                  ignore_eos: bool = True, options: dict | None = None,
                  phase_cb: PhaseCb = None) -> dict:
@@ -116,6 +117,12 @@ class OllamaBackend(Backend):
             out["show"].pop("license", None)
         return out
 
+    def info_version(self) -> dict:
+        """Cheap request used to know when the server is up (S2 server start)."""
+        r = requests.get(self.url + "/api/version", timeout=2)
+        r.raise_for_status()
+        return r.json()
+
     # -- load / unload --------------------------------------------------- #
     def unload(self) -> None:
         try:
@@ -142,14 +149,15 @@ class OllamaBackend(Backend):
 
     # -- generation ------------------------------------------------------ #
     def generate(self, prompt, n_predict, *, system=None, chat=False, raw=True, cache=True,
-                 ignore_eos=True, options=None, phase_cb=None) -> dict:
+                 ignore_eos=True, options=None, phase_cb=None, history=None) -> dict:
+        """history: earlier turns of the conversation [{"role": ..., "content": ...}] (chat)."""
         opts = dict(self.base_options)
         opts.update(options or {})
         opts["num_predict"] = n_predict
         if chat:
             path = "/api/chat"
             msgs = ([{"role": "system", "content": system}] if system else []) + \
-                   [{"role": "user", "content": prompt}]
+                   list(history or []) + [{"role": "user", "content": prompt}]
             body = {"model": self.model, "messages": msgs, "stream": True,
                     "options": opts, "keep_alive": self.keep_alive}
         else:
@@ -237,19 +245,20 @@ class LlamaCppBackend(Backend):
         except Exception:  # noqa: BLE001
             return None
 
-    def _apply_template(self, system, prompt) -> str:
+    def _apply_template(self, system, prompt, history=None) -> str:
         msgs = ([{"role": "system", "content": system}] if system else []) + \
-               [{"role": "user", "content": prompt}]
+               list(history or []) + [{"role": "user", "content": prompt}]
         try:
             r = requests.post(self.url + "/apply-template", json={"messages": msgs}, timeout=30)
             r.raise_for_status()
             return r.json()["prompt"]
         except Exception:  # noqa: BLE001
-            return (system + "\n\n" if system else "") + prompt
+            past = "".join(f"{m['content']}\n\n" for m in (history or []))
+            return (system + "\n\n" if system else "") + past + prompt
 
     def generate(self, prompt, n_predict, *, system=None, chat=False, raw=True, cache=True,
-                 ignore_eos=True, options=None, phase_cb=None) -> dict:
-        text_in = self._apply_template(system, prompt) if chat else prompt
+                 ignore_eos=True, options=None, phase_cb=None, history=None) -> dict:
+        text_in = self._apply_template(system, prompt, history) if chat else prompt
         body = {"prompt": text_in, "n_predict": n_predict, "stream": True,
                 "cache_prompt": cache, "ignore_eos": bool(ignore_eos and not chat)}
         o = dict(self.base_options)

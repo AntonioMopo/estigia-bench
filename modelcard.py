@@ -137,6 +137,7 @@ def gguf_histogram(path: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"error": f"could not read the GGUF: {e}"}
     hist: dict[str, dict] = defaultdict(lambda: {"tensors": 0, "bytes": 0, "params": 0})
+    names = {t.name: int(t.n_bytes) for t in r.tensors}
     for t in r.tensors:
         name = t.tensor_type.name
         hist[name]["tensors"] += 1
@@ -157,7 +158,15 @@ def gguf_histogram(path: str) -> dict:
                     else v.tolist()[0]
             except Exception:  # noqa: BLE001
                 pass
+    # Bytes actually READ per generated token (decision D26): the input embedding table is a
+    # row lookup, not a full read. If the output matrix is a separate tensor (untied embeddings,
+    # e.g. Salamandra/Estigia3), token_embd must not be counted; if they are tied (e.g. Llama 3.2,
+    # Estigiav0) the same table IS read in full as the output layer, so it stays.
+    untied = "output.weight" in names
+    emb = names.get("token_embd.weight", 0)
+    per_token = total_b - emb if untied else total_b
     return {"path": path, "file_bytes": os.path.getsize(path), "tensor_bytes": total_b,
+            "bytes_per_token": per_token, "tied_embeddings": not untied, "token_embd_bytes": emb,
             "params": total_p, "bits_per_weight": round(8 * total_b / total_p, 3),
             "types": rows, "dominant": rows[0]["type"] if rows else None, "meta": meta}
 

@@ -1,9 +1,11 @@
-# estigia-bench · test plan · METHOD v1
+# estigia-bench · test plan · METHOD v1.0 (1 Dec 2026, frozen until June 2027)
 #
 # Any change to the method keys (everything but `backend`) changes the
 # method_hash. Two runs with a different method_hash are NOT comparable: if
 # something has to change, bump method_version and redo the baseline.
-method_version: v1
+# Phase 0 (method v1) is kept in config_v1_fase0.yaml to reproduce old runs.
+# Decisions behind every value: docs/DECISIONES.md (D1–D15).
+method_version: v1.0
 
 backend:
   type: ollama                  # ollama | llamacpp
@@ -41,17 +43,31 @@ suites:
   - S3_prefill
   - S4_generation
   - S5_matrix
-  - S6_kv_cache
-  - S7_scenario
   - S8_soak
   - S9_threads        # cost of 3 vs 4 threads (flight requirement)
+  - S10_pass          # v1.0: realistic satellite pass (replaces S6/S7)
+  - S11_concurrency   # v1.0: several users at the same time
 
-s0: {membw_mb: 256, membw_procs: 4, storage_read: true}
+s0:                         # decision D17
+  membw_mb: 256
+  membw_procs: [3, 4]       # 3 = flight (model gets 3 cores), 4 = board maximum
+  membw_flight_procs: 3     # ceiling used by the report (median repetition)
+  membw_ref_gbps: 12.84     # phase 0 reference (4 processes, best rep) for the contamination check
+  membw_tolerance_pct: 5
+  storage_read: true
+  storage_reps: 3           # model is loaded cold in every pass: median of 3 cold reads
 s1: {seconds_per_state: 120}
-s2: {reps: 3, cold: true}
+s2:                         # decision D19
+  reps: 3
+  cold: true                # in flight every pass starts with a cold load (needs sudo)
+  server_start: true        # time for the Ollama service to answer after a restart (needs sudo)
+  server_start_reps: 3
 s3: {prompt_tokens: [16, 64, 128, 256, 512, 1024, 2048]}
 s4: {prompt_tokens: 32, output_tokens: [16, 32, 64, 128, 256]}
-s5: {prompt_tokens: [64, 256, 1024], output_tokens: [16, 64, 256], reps: 3}
+s5:                         # decision D21: 4x4, adds the real operating point
+  prompt_tokens: [64, 160, 256, 1024]   # 160 ~ system prompt + question (cold first question)
+  output_tokens: [16, 64, 128, 256]     # 128 ~ mean answer of Estigia3 on the bank (113 tok)
+  reps: 3
 s6: {questions: 5, output_tokens: production, reps: 3}   # production = num_predict of the 1st s7 variant
 s7:
   prompt_file: prompts/reference_v1.json
@@ -59,5 +75,48 @@ s7:
   variants:
     - {name: production, num_predict: 300}   # payload sets NO num_predict (unlimited); 300 = safety cap
     # - {name: capped_30, num_predict: 30}   # preview of the phase 1 lever
-s8: {seconds: 600, prompt_tokens: 64, output_tokens: 128}
-s9: {num_thread: [1, 2, 3, 4], prompt_tokens: 128, output_tokens: 64, reps: 3}
+s8:                         # decision D22: thermal characterization
+  seconds: 600              # heating: continuous generation
+  prompt_tokens: 64
+  output_tokens: 128
+  start_from_idle: true     # start cold (v0 started hot and underestimated the drop)
+  start_wait_max_s: 900
+  cooling_record_s: 300     # cooling curve with no requests (for the Thermal RC model)
+  cycles: {n: 5, on_s: 60, off_s: 120}   # intermittent load: settling temperature
+s9:                         # decision D23
+  num_thread: [1, 2, 3, 4]
+  prompt_tokens: 128
+  output_tokens: 64
+  reps: 3
+  background:               # 3 threads with the free core BUSY (rest of the satellite)
+    kinds: [cpu, mem]       # PROVISIONAL: confirm what really runs there with the OBC team
+    core: 3                 # the core left free for the satellite
+    threads: 3
+    mem_mb: 64
+
+# S10 · pass scenario (ConOps PLUTON-COP-001; decisions D9, D13, D15)
+s10:
+  bank_file: prompts/banco_v1.json     # 96 questions, 10 topics, weights per profile
+  system_file: prompts/reference_v1.json
+  open_s: 45                # LoRa opens at AOS + 0:45 (model loads before that)
+  chat_s: 330               # ~5.5 min of questions per pass
+  close_before_los_s: 30    # no new questions in the last 30 s
+  num_predict: 300          # safety cap (2 of 96 answers reach it with Estigia3)
+  passes: 3                 # repetitions per profile
+  cooldown_between_passes_max_s: 600
+  conversations:            # decision D24 (PROVISIONAL: we do not know yet if users will chat)
+    followup_frac: 0.2      # chance that a user asks again after reading the answer
+    max_turns: 3
+    mean_think_s: 15        # reading + typing time before the follow-up
+  profiles:                 # mean seconds between questions (PROVISIONAL, to validate)
+    uso_real: 20.0
+    educativo: 12.0
+
+# S11 · several users at the same time (decision D25)
+s11:
+  bank_file: prompts/banco_v1.json
+  system_file: prompts/reference_v1.json
+  users: [1, 2, 4]
+  seconds_per_level: 120
+  num_predict: 300
+  cooldown_between_levels_max_s: 180

@@ -22,10 +22,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import multiprocessing as mp
+import os
+import random
 import re
 import secrets
+import statistics
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -38,7 +43,7 @@ import report
 from backends import make_backend
 from sysmon import SysMonitor, decode_throttled, read_temp, read_throttled
 
-BENCH_VERSION = "0.2.0"
+BENCH_VERSION = "1.0.0"
 SYNTH_VERSION = "counting-v1"   # synthetic prompt generator (numeric sequence)
 HERE = Path(__file__).resolve().parent
 
@@ -69,10 +74,12 @@ def resolve(path: str, plan_dir: Path) -> Path:
 def method_hash(plan: dict, plan_dir: Path) -> str:
     """Fingerprint of the METHOD (not of the model or the engine). If it changes, do not compare."""
     keys = ["method_version", "inference", "sampling", "power", "protocol", "suites",
-            "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"]
+            "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]
     m = {k: plan.get(k) for k in keys}
     pf = (plan.get("s7") or {}).get("prompt_file")
     m["prompt_file_sha"] = file_sha(resolve(pf, plan_dir)) if pf else None
+    bf = (plan.get("s10") or {}).get("bank_file")
+    m["bank_file_sha"] = file_sha(resolve(bf, plan_dir)) if bf else None
     m["synth"] = SYNTH_VERSION
     blob = json.dumps(m, sort_keys=True, ensure_ascii=False).encode()
     return hashlib.sha256(blob).hexdigest()[:12]
@@ -85,6 +92,23 @@ def git_commit(path: Path) -> str | None:
         return r.stdout.strip() or None
     except Exception:  # noqa: BLE001
         return None
+
+
+def server_env(backend_name: str) -> dict:
+    """Environment of the inference service (systemd), e.g. OLLAMA_NUM_PARALLEL."""
+    if backend_name != "ollama":
+        return {}
+    try:
+        r = subprocess.run(["systemctl", "show", "ollama", "--property=Environment"],
+                           capture_output=True, text=True, timeout=10)
+        env = dict(kv.split("=", 1) for kv in r.stdout.strip().removeprefix("Environment=").split()
+                   if "=" in kv)
+    except Exception:  # noqa: BLE001
+        env = {}
+    for k in ("OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_KEEP_ALIVE"):
+        if k in os.environ and k not in env:
+            env[k] = os.environ[k]
+    return env
 
 
 def counting_text(k: int) -> str:
@@ -109,7 +133,7 @@ class Ctx:
         self.results = (out / "results.jsonl").open("a", encoding="utf-8")
         self.n = 0
         self.idle_temp = None
-        self.calib = None          # (a, b): tokens ≈ a + b·k
+        self.calib = None          # [(k, tokens)] calibration points
         self.extras: dict = {}
         self.loaded = False
 
@@ -141,37 +165,58 @@ class Ctx:
         return f"[{secrets.token_hex(4)}] "
 
     # -- synthetic prompt generator -------------------------------------- #
+    # The synthetic prompt is "[nonce] 1, 2, 3, ..., k,". Its token count is NOT linear in k:
+    # long numbers split into more tokens (Salamandra/Estigia3 much more than Llama), so a line
+    # fitted at 2 points under-shot the long prompts by ~2x in phase 0. v1.0 (decision D20):
+    # piecewise-linear calibration at 3 points + correction with the (discarded) warmup.
+    CALIB_K = (60, 360, 1200)
+
     def calibrate(self):
         if self.calib:
             return
-        k1, k2 = 60, 360
-        exact = self.backend.count_tokens(self.nonce() + counting_text(k1))
-        if exact is not None:
-            p1 = exact
-            p2 = self.backend.count_tokens(self.nonce() + counting_text(k2))
-        else:
-            log("calibrating prompt length (2 requests)...")
-            p1 = self.backend.generate(self.nonce() + counting_text(k1), 1, raw=True)["p_actual"]
-            p2 = self.backend.generate(self.nonce() + counting_text(k2), 1, raw=True)["p_actual"]
-        b = (p2 - p1) / (k2 - k1)
-        a = p1 - b * k1
-        self.calib = (a, b)
-        self.extras["prompt_calibration"] = {"a_tokens": round(a, 2),
-                                             "b_tokens_per_number": round(b, 4),
-                                             "exact": exact is not None}
-        log(f"calibration: tokens ≈ {a:.1f} + {b:.3f}·k")
+        pts = []
+        exact = self.backend.count_tokens(self.nonce() + counting_text(self.CALIB_K[0])) is not None
+        if not exact:
+            log(f"calibrating prompt length ({len(self.CALIB_K)} requests)...")
+        for k in self.CALIB_K:
+            txt = self.nonce() + counting_text(k)
+            p = self.backend.count_tokens(txt) if exact else \
+                self.backend.generate(txt, 1, raw=True)["p_actual"]
+            pts.append((k, p))
+        self.calib = pts
+        self.extras["prompt_calibration"] = {"points_k_tokens": pts, "exact": exact,
+                                             "method": "piecewise-linear, 3 points"}
+        log("calibration: " + ", ".join(f"k={k}->{p} tok" for k, p in pts))
+
+    def k_for_tokens(self, p_target: int) -> int:
+        """Inverse of the piecewise-linear calibration (extrapolates with the end segments)."""
+        self.calibrate()
+        pts = self.calib
+        for (k1, p1), (k2, p2) in zip(pts, pts[1:]):
+            if p_target <= p2 or (k2, p2) == pts[-1]:
+                slope = (p2 - p1) / (k2 - k1)
+                return max(1, round(k1 + (p_target - p1) / slope))
+        return 1
+
+    def local_slope(self, k: int) -> float:
+        pts = self.calib
+        for (k1, p1), (k2, p2) in zip(pts, pts[1:]):
+            if k <= k2 or (k2, p2) == pts[-1]:
+                return (p2 - p1) / (k2 - k1)
+        return 1.0
+
+    def text_for_k(self, k: int) -> str:
+        return self.nonce() + counting_text(k)   # a new nonce every time -> cold KV cache
 
     def synth_prompt(self, p_target: int) -> str:
-        self.calibrate()
-        a, b = self.calib
-        k = max(1, round((p_target - a) / b))
-        txt = self.nonce() + counting_text(k)
+        k = self.k_for_tokens(p_target)
+        txt = self.text_for_k(k)
         # With an exact tokenizer (llama.cpp) it is fine-tuned.
         for _ in range(6):
             n = self.backend.count_tokens(txt)
             if n is None or n == p_target:
                 break
-            k = max(1, k + round((p_target - n) / b))
+            k = max(1, k + round((p_target - n) / self.local_slope(k)))
             txt = txt.split("] ", 1)[0] + "] " + counting_text(k)
         return txt
 
@@ -211,6 +256,9 @@ class Ctx:
         new_bits = set(decode_throttled(thr1)) - set(decode_throttled(thr0))
         if new_bits:
             flags.append("throttling:" + "|".join(sorted(new_bits)))
+        num_ctx = int(self.plan.get("inference", {}).get("num_ctx", 4096))
+        if res.get("p_actual") and res["p_actual"] + (res.get("n_actual") or 0) >= num_ctx:
+            flags.append("context_overflow")     # the engine may have truncated the prompt
         if res.get("tg_tps_backend") and res.get("tg_tps_client"):
             if abs(res["tg_tps_backend"] - res["tg_tps_client"]) / res["tg_tps_backend"] > 0.05:
                 flags.append("backend_and_client_differ_>5%")
@@ -243,36 +291,87 @@ def _f(v, nd=2):
 # Suites
 # --------------------------------------------------------------------------- #
 def s0_system(ctx: Ctx):
+    """The board alone, without the model: memory bandwidth (-> physical ceiling of tok/s)
+    and storage read speed (-> how long the cold load of every pass takes).
+
+    Method v1.0 changes (decision D17):
+      * bandwidth with 3 processes (flight: the model only gets 3 cores) AND with 4 (board max);
+        the 3-process figure is the flight ceiling used by the report;
+      * the ceiling uses the MEDIAN repetition, not the best one (the best inflates it);
+      * storage read repeated `storage_reps` times (median), because the model is loaded cold
+        in every pass;
+      * automatic contamination check against the phase 0 reference (same method: 4 processes,
+        best repetition), so a desktop or a stray process left running is caught.
+    """
     cfg = ctx.plan.get("s0", {})
+    procs_list = cfg.get("membw_procs", 4)
+    procs_list = procs_list if isinstance(procs_list, list) else [procs_list]
     if cfg.get("membw_mb", 0):
         ctx.backend.unload()
         ctx.loaded = False
         time.sleep(2)
         ctx.mon.set_phase("membw", "")
-        log(f"memory bandwidth ({cfg['membw_mb']} MB, {cfg.get('membw_procs', 4)} processes)...")
-        bw = modelcard.membw(int(cfg["membw_mb"]), int(cfg.get("membw_procs", 4)))
-        ctx.extras["membw"] = bw
-        log(f"  {bw}")
+        by_procs = {}
+        for np_ in procs_list:
+            log(f"memory bandwidth ({cfg['membw_mb']} MB, {np_} processes)...")
+            by_procs[int(np_)] = modelcard.membw(int(cfg["membw_mb"]), int(np_))
+            log(f"  {by_procs[int(np_)]}")
+        ctx.extras["membw_by_procs"] = by_procs
+        flight = int(cfg.get("membw_flight_procs", min(by_procs)))
+        ctx.extras["membw"] = dict(by_procs[flight], procs=flight, ceiling_stat="gbps_median")
+        ref = cfg.get("membw_ref_gbps")
+        if ref and 4 in by_procs and by_procs[4].get("gbps_best"):
+            drop = 100 * (1 - by_procs[4]["gbps_best"] / float(ref))
+            tol = float(cfg.get("membw_tolerance_pct", 5))
+            ctx.extras["membw_check"] = {"ref_gbps": ref, "measured_gbps": by_procs[4]["gbps_best"],
+                                         "drop_pct": round(drop, 1), "tolerance_pct": tol,
+                                         "contaminated": drop > tol}
+            if drop > tol:
+                log(f"  WARNING: bandwidth {drop:.1f} % below the reference ({ref} GB/s). "
+                    "Something else is using memory (desktop, another process?): check before going on.")
     blob = ctx.extras.get("model_path")
     if cfg.get("storage_read") and blob:
         if modelcard.can_drop_caches():
             ctx.mon.set_phase("storage", "")
-            ctx.extras["storage_read"] = modelcard.storage_read(blob)
-            log(f"  storage read: {ctx.extras['storage_read']}")
+            reads = [modelcard.storage_read(blob) for _ in range(int(cfg.get("storage_reps", 1)))]
+            mbps = sorted(r["mbps"] for r in reads if r.get("mbps"))
+            ctx.extras["storage_read"] = {"mbps": mbps[len(mbps) // 2] if mbps else None,
+                                          "reads": reads, "stat": "median"}
+            log(f"  storage read: {ctx.extras['storage_read']['mbps']} MB/s (median of {len(reads)})")
         else:
             ctx.extras["storage_read"] = {"skipped": "run with sudo to measure the cold read"}
     ctx.mon.set_phase("gap", "")
 
 
+def idle_temp_median(seconds: float, every: float = 2.0):
+    """Idle reference temperature: median of readings over `seconds` (one reading is noisy)."""
+    vals = []
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < seconds:
+        v = read_temp()
+        if v is not None:
+            vals.append(v)
+        time.sleep(every)
+    return statistics.median(vals) if vals else read_temp()
+
+
 def s1_idle(ctx: Ctx):
+    """Idle power in two states: server without model, and model loaded waiting for questions.
+
+    v1.0 (decision D18): the idle reference temperature (used by every cooldown and by S10
+    between passes) is the median of the last minute of the first idle state, not one reading.
+    The "model loaded" idle power is used by the report to compute NET energy per answer.
+    """
     secs = float(ctx.plan.get("s1", {}).get("seconds_per_state", 120))
     ctx.backend.unload()
     ctx.loaded = False
     time.sleep(5)
     log(f"idle: server without model ({secs:.0f} s)")
     ctx.mon.set_phase("idle:server_no_model", "")
-    time.sleep(secs)
-    ctx.idle_temp = read_temp()
+    last = min(60.0, secs)
+    time.sleep(max(0.0, secs - last))
+    ctx.idle_temp = idle_temp_median(last)
+    log(f"  idle reference temperature: {_f(ctx.idle_temp, 1)} °C (median of the last {last:.0f} s)")
     ctx.ensure_loaded()
     time.sleep(5)
     log(f"idle: model loaded ({secs:.0f} s)")
@@ -282,6 +381,11 @@ def s1_idle(ctx: Ctx):
 
 
 def s2_load(ctx: Ctx):
+    """Model load time, RAM and energy: cold (page cache dropped, read from the eMMC) and warm.
+
+    In flight the CM5 is switched on for every pass, so EVERY load is cold and must fit before
+    LoRa opens. Cold needs sudo; without it the report now warns (decision D19).
+    """
     cfg = ctx.plan.get("s2", {})
     if ctx.backend.name != "ollama":
         log("S2: with llama-server the model is loaded when the server starts; measure it by hand.")
@@ -297,33 +401,91 @@ def s2_load(ctx: Ctx):
         for rep in range(int(cfg.get("reps", 3))):
             ctx.backend.unload()
             time.sleep(2)
-            if mode == "cold":
-                modelcard.drop_caches()
+            if mode == "cold" and not modelcard.drop_caches():
+                log("S2: could not drop the page cache -> cold load skipped")
+                break
             ram0 = psutil.virtual_memory()
             ctx.n += 1
             rid = f"S2-{ctx.n:05d}"
             ctx.mon.set_phase("load", rid)
+            t_start = time.perf_counter()
             r = ctx.backend.load()
+            t_stop = time.perf_counter()
             ctx.mon.set_phase("gap", "")
             time.sleep(1)
             ram1 = psutil.virtual_memory()
+            # t_send/t_end let the report integrate the energy of the load (D19):
+            # in flight the model is loaded cold at the start of EVERY pass.
             rec = {"id": rid, "suite": "S2_load", "variant": mode, "rep": rep, "warmup": False,
-                   **r, "ram_delta_mb": round(((ram1.total - ram1.available) -
+                   **r, "t_send": t_start, "t_end": t_stop, "ram_delta_mb": round(((ram1.total - ram1.available) -
                                                (ram0.total - ram0.available)) / 2**20, 1)}
             ctx.results.write(json.dumps(rec) + "\n")
             ctx.results.flush()
             log(f"  {mode} load rep {rep}: {_f(r.get('load_client_s'))} s, "
                 f"+{rec['ram_delta_mb']} MB")
+    # Optional (D19): time for the Ollama service to start and answer, which in flight comes
+    # BEFORE the model load (boot -> service -> load -> LoRa opens at AOS + 45 s).
+    if cfg.get("server_start") and ctx.backend.name == "ollama":
+        if not modelcard.can_drop_caches():     # same check: are we root?
+            log("S2: server start skipped (sudo is required to restart the service)")
+        else:
+            for rep in range(int(cfg.get("server_start_reps", 3))):
+                ctx.n += 1
+                rid = f"S2-{ctx.n:05d}"
+                ctx.mon.set_phase("server_start", rid)
+                t_start = time.perf_counter()
+                try:
+                    subprocess.run(["systemctl", "restart", "ollama"], capture_output=True,
+                                   timeout=120, check=True)
+                except Exception as e:  # noqa: BLE001  no systemd / no service: skip, do not fail
+                    log(f"S2: could not restart the Ollama service ({e!r}); server start skipped")
+                    ctx.mon.set_phase("gap", "")
+                    break
+                ready = None
+                while time.perf_counter() - t_start < 120:
+                    try:
+                        ctx.backend.info_version()
+                        ready = time.perf_counter()
+                        break
+                    except Exception:  # noqa: BLE001  not answering yet
+                        time.sleep(0.1)
+                ctx.mon.set_phase("gap", "")
+                rec = {"id": rid, "suite": "S2_load", "variant": "server_start", "rep": rep,
+                       "warmup": False, "t_send": t_start, "t_end": ready or time.perf_counter(),
+                       "server_start_s": (ready - t_start) if ready else None,
+                       "error": None if ready else "service did not answer in 120 s"}
+                ctx.results.write(json.dumps(rec) + "\n")
+                ctx.results.flush()
+                log(f"  server start rep {rep}: {_f(rec['server_start_s'])} s")
+            ctx.loaded = False
+            ctx.ensure_loaded()
     ctx.loaded = True
 
 
 def _sweep(ctx: Ctx, suite: str, points: list[tuple[int, int]], cfg: dict):
+    """Fixed (prompt, output) points with synthetic prompts and a cold KV cache.
+
+    v1.0 (D20): the warmup's ACTUAL prompt length corrects the prompt before the valid reps,
+    and a point that would not fit in the context is skipped instead of being truncated.
+    """
     ctx.ensure_loaded()
     w, reps = ctx.reps(cfg)
+    num_ctx = int(ctx.plan.get("inference", {}).get("num_ctx", 4096))
     for p, n in points:
+        if p + n > 0.95 * num_ctx:
+            log(f"  {suite} P{p}_N{n} SKIPPED: does not fit in the context ({num_ctx})")
+            ctx.extras.setdefault("skipped_points", []).append(
+                {"suite": suite, "p_target": p, "n_target": n, "reason": "context"})
+            continue
+        k = ctx.k_for_tokens(p)
         for i in range(w + reps):
-            ctx.measure(suite, f"P{p}_N{n}", ctx.synth_prompt(p), n, rep=i - w, warmup=i < w,
-                        p_target=p, n_target=n, kv="cold", raw=True, cache=False, ignore_eos=True)
+            txt = ctx.synth_prompt(p) if ctx.backend.count_tokens("x") is not None else ctx.text_for_k(k)
+            rec = ctx.measure(suite, f"P{p}_N{n}", txt, n, rep=i - w, warmup=i < w,
+                              p_target=p, n_target=n, kv="cold", raw=True, cache=False,
+                              ignore_eos=True)
+            pa = rec.get("p_actual")
+            if i < w and pa and abs(pa - p) > max(6, 0.05 * p):
+                k = max(1, k + round((p - pa) / ctx.local_slope(k)))   # correct with the warmup
 
 
 def s3_prefill(ctx: Ctx):
@@ -409,21 +571,120 @@ def s7_scenario(ctx: Ctx, allow_placeholder=False):
 
 
 def s8_soak(ctx: Ctx):
+    """Thermal characterization of the board (decision D22).
+
+    1. Start COLD: wait until the board is back at idle temperature (in v0 it started already
+       hot after the other suites, so the measured drop was 10-16 % instead of the real 25-28 %).
+    2. Heating: continuous generation for `seconds` (worst case: when does throttling start,
+       how much does generation slow down).
+    3. Cooling: `cooling_record_s` with no requests, recording the temperature. Heating +
+       cooling curves are what the Thermal team needs for its RC model (R in K/W, time constant).
+    4. Duty cycles (optional): `on_s` generating / `off_s` resting, `n` times -> the temperature
+       at which the board settles under intermittent load.
+    """
     cfg = ctx.plan.get("s8", {})
     secs = float(cfg.get("seconds", 600))
     p, n = int(cfg.get("prompt_tokens", 64)), int(cfg.get("output_tokens", 128))
     ctx.ensure_loaded()
-    log(f"thermal soak: {secs:.0f} s of continuous generation")
-    t0 = time.perf_counter()
-    i = 0
-    while time.perf_counter() - t0 < secs:
-        ctx.measure("S8_soak", f"P{p}_N{n}", ctx.synth_prompt(p), n, rep=i, warmup=False,
-                    p_target=p, n_target=n, raw=True, cache=False, ignore_eos=True,
-                    cooldown=False)
-        i += 1
+    info: dict = {}
+    if cfg.get("start_from_idle", True):
+        log("thermal: waiting for the board to be back at idle temperature...")
+        t_wait = time.perf_counter()
+        _wait_idle(ctx, float(cfg.get("start_wait_max_s", 900)))
+        info["start_wait_s"] = round(time.perf_counter() - t_wait, 1)
+    info["start_temp_c"] = read_temp()
+
+    def run_load(variant: str, seconds: float, rep0: int) -> int:
+        t0_ = time.perf_counter()
+        i = rep0
+        while time.perf_counter() - t0_ < seconds:
+            ctx.measure("S8_soak", variant, ctx.synth_prompt(p), n, rep=i, warmup=False,
+                        p_target=p, n_target=n, raw=True, cache=False, ignore_eos=True,
+                        cooldown=False)
+            i += 1
+        return i
+
+    # 2. Heating
+    log(f"thermal soak: {secs:.0f} s of continuous generation (from {_f(info['start_temp_c'], 1)} °C)")
+    info["t_heat_start"] = time.perf_counter()
+    run_load("soak", secs, 0)
+    info["t_heat_end"] = time.perf_counter()
+    info["end_temp_c"] = read_temp()
+
+    # 3. Cooling curve
+    cool = float(cfg.get("cooling_record_s", 300))
+    if cool > 0:
+        log(f"thermal: recording cooling for {cool:.0f} s (no requests)")
+        ctx.mon.set_phase("s8_cooling", "")
+        time.sleep(cool)
+        ctx.mon.set_phase("gap", "")
+        info["t_cool_end"] = time.perf_counter()
+        info["cooled_temp_c"] = read_temp()
+
+    # 4. Duty cycles
+    cyc = cfg.get("cycles") or {}
+    if cyc.get("n"):
+        if cfg.get("start_from_idle", True):
+            _wait_idle(ctx, float(cfg.get("start_wait_max_s", 900)))
+        on_s, off_s = float(cyc.get("on_s", 60)), float(cyc.get("off_s", 120))
+        log(f"thermal: {cyc['n']} duty cycles of {on_s:.0f} s on / {off_s:.0f} s off")
+        info["cycles"] = []
+        for c in range(int(cyc["n"])):
+            t_on = time.perf_counter()
+            run_load(f"cycle{c + 1}", on_s, 0)
+            t_off = time.perf_counter()
+            ctx.mon.set_phase("s8_cycle_off", "")
+            time.sleep(off_s)
+            ctx.mon.set_phase("gap", "")
+            info["cycles"].append({"cycle": c + 1, "t_on": t_on, "t_off": t_off,
+                                   "t_end": time.perf_counter(), "temp_after_on_c": read_temp()})
+    ctx.extras["s8"] = info
+
+
+def _bg_worker(kind: str, core: int, mem_mb: int, stop):
+    """Simulated on-board software on the free core: 'cpu' (busy loop) or 'mem' (reads memory,
+    competing with the model for bandwidth, our bottleneck)."""
+    try:
+        os.sched_setaffinity(0, {core})
+    except Exception:  # noqa: BLE001  not Linux / not allowed: runs unpinned
+        pass
+    if kind == "mem":
+        import numpy as np
+        a = np.ones(mem_mb * 2**20 // 8)
+        while not stop.is_set():
+            a.sum()
+    else:
+        x = 0
+        while not stop.is_set():
+            x = (x * 1103515245 + 12345) % 2**31
+
+
+def _pin_server(ctx: Ctx, cores: set | None) -> bool:
+    """Pin the inference server to `cores` (None = all cores again). Needs sudo."""
+    ok = False
+    for proc in psutil.process_iter(["name"]):
+        if any(n in (proc.info.get("name") or "") for n in ctx.backend.proc_names):
+            try:
+                proc.cpu_affinity(sorted(cores) if cores else list(range(psutil.cpu_count())))
+                for th in proc.threads():          # threads already created keep their own mask
+                    try:
+                        os.sched_setaffinity(th.id, cores or set(range(psutil.cpu_count())))
+                    except Exception:  # noqa: BLE001
+                        pass
+                ok = True
+            except Exception:  # noqa: BLE001
+                pass
+    return ok
 
 
 def s9_threads(ctx: Ctx):
+    """Cost of the flight requirement (3 threads for the model, 1 core free for the satellite).
+
+    v1.0 (decision D23): besides 1/2/3/4 threads with the 4th core idle, it measures 3 threads
+    with the free core BUSY, simulating the rest of the satellite: 'cpu' (light) and 'mem'
+    (reads memory, which competes with the model for bandwidth). Load levels are PROVISIONAL
+    until the on-board computer team says what really runs there.
+    """
     cfg = ctx.plan.get("s9", {})
     if ctx.backend.name != "ollama":
         log("S9: with llama-server threads are fixed at startup (-t); repeat the run per value.")
@@ -436,11 +697,232 @@ def s9_threads(ctx: Ctx):
                         warmup=i < w, p_target=p, n_target=n, raw=True, cache=False,
                         ignore_eos=True, options={"num_thread": int(t)})
 
+    bg = cfg.get("background") or {}
+    if not bg.get("kinds"):
+        return
+    ncpu = psutil.cpu_count() or 4
+    core = int(bg.get("core", ncpu - 1))
+    model_cores = set(range(ncpu)) - {core}
+    tb = int(bg.get("threads", 3))
+    for kind in bg["kinds"]:
+        pinned = _pin_server(ctx, model_cores)
+        if not pinned:
+            log("  S9: could not pin the server to the model cores (needs sudo); measuring unpinned")
+        stop = mp.Event()
+        proc = mp.Process(target=_bg_worker, args=(kind, core, int(bg.get("mem_mb", 64)), stop),
+                          daemon=True)
+        proc.start()
+        log(f"  S9: {tb} threads with core {core} busy ({kind})")
+        try:
+            for i in range(w + reps):
+                ctx.measure("S9_threads", f"threads{tb}_bg-{kind}", ctx.synth_prompt(p), n,
+                            rep=i - w, warmup=i < w, p_target=p, n_target=n, raw=True,
+                            cache=False, ignore_eos=True, options={"num_thread": tb})
+        finally:
+            stop.set()
+            proc.join(timeout=10)
+            _pin_server(ctx, None)
+        ctx.extras.setdefault("s9_background", []).append(
+            {"kind": kind, "core": core, "server_pinned": pinned, "threads": tb})
+
+# --------------------------------------------------------------------------- #
+# S10 · Pass scenario (method v1.0)
+# --------------------------------------------------------------------------- #
+def load_bank(ctx: Ctx) -> dict:
+    """Question bank v1.0: 96 questions in 10 topics + weights of each usage profile."""
+    bf = ctx.plan.get("s10", {}).get("bank_file", "prompts/banco_v1.json")
+    return json.loads(resolve(bf, ctx.plan_dir).read_text(encoding="utf-8"))
+
+
+def pass_plan(bank: dict, profile: str, mean_gap_s: float, chat_s: float, seed: int,
+              followup_frac: float = 0.0, max_turns: int = 3, mean_think_s: float = 15.0) -> list:
+    """Script of one pass: [(arrival second after LoRa opens, question, follow-ups)].
+
+    New users arrive as a Poisson process (exponential gaps, mean `mean_gap_s`). The topic of
+    each question is drawn with the profile weights; within a topic questions are drawn WITHOUT
+    replacement, so none repeats inside a pass (a repeated one would reuse the KV cache).
+
+    Conversations (decision D24): with probability `followup_frac` a user asks again after
+    reading the answer, up to `max_turns` turns, on the same topic, with the history included.
+    WHAT is asked and the thinking time are decided here (deterministic with the seed); WHEN it
+    arrives depends on when the previous answer ends, so it is decided during the pass.
+    """
+    rng = random.Random(seed)
+    by_topic: dict = {}
+    for q in bank["preguntas"]:
+        by_topic.setdefault(q["tema"], []).append(q)
+    for lst in by_topic.values():
+        rng.shuffle(lst)
+    topics, weights = zip(*bank["perfiles"][profile].items())
+
+    def draw(topic):
+        if not by_topic[topic]:                      # topic exhausted: refill it
+            by_topic[topic] = [q for q in bank["preguntas"] if q["tema"] == topic]
+            rng.shuffle(by_topic[topic])
+        return by_topic[topic].pop()
+
+    script, t = [], rng.expovariate(1 / mean_gap_s)
+    while t < chat_s:
+        topic = rng.choices(topics, weights=weights)[0]
+        q = draw(topic)
+        follow = []
+        while len(follow) + 1 < max_turns and rng.random() < followup_frac:
+            follow.append((round(rng.expovariate(1 / mean_think_s), 2), draw(topic)))
+        script.append((round(t, 2), q, follow))
+        t += rng.expovariate(1 / mean_gap_s)
+    return script
+
+
+def _wait_idle(ctx: Ctx, max_s: float):
+    """Between passes the CM5 is switched off: wait until it is back near idle temperature."""
+    ref, t = ctx.idle_temp, read_temp()
+    if ref is None or t is None:
+        return
+    target = ref + float(ctx.proto.get("cooldown_delta_c", 2.0))
+    t0 = time.perf_counter()
+    while t is not None and t > target and time.perf_counter() - t0 < max_s:
+        time.sleep(2.0)
+        t = read_temp()
+
+
+def s10_pass(ctx: Ctx):
+    """One satellite pass, as in the ConOps (PLUTON-COP-001).
+
+    t = 0          CM5 switched on: model NOT in memory -> cold load from the eMMC, cold KV cache.
+    t = open_s     LoRa opens: new users start arriving (open loop: each one at its time, even if
+                   earlier answers are not finished -> queues become visible).
+                   Some users go on talking (follow-ups with the history, decision D24).
+    chat_s later   no more questions are admitted (LOS - close_before_los_s).
+    LOS            end of pass: answers finishing later are LOST (never reach the ground).
+    No cooldown between questions: accumulated heat and throttling are what is measured.
+    """
+    cfg = ctx.plan.get("s10", {})
+    bank = load_bank(ctx)
+    system = bank.get("system") or json.loads(
+        resolve(cfg.get("system_file", "prompts/reference_v1.json"), ctx.plan_dir)
+        .read_text(encoding="utf-8"))["system"]
+    open_s, chat_s = float(cfg.get("open_s", 45)), float(cfg.get("chat_s", 330))
+    close_s = float(cfg.get("close_before_los_s", 30))
+    n_predict = int(cfg.get("num_predict", 300))
+    passes = int(cfg.get("passes", 3))
+    seed0 = int(ctx.plan.get("inference", {}).get("seed", 42))
+    conv = cfg.get("conversations") or {}
+    profiles = list((cfg.get("profiles") or {"uso_real": 20.0}).items())
+
+    for pi, (profile, mean_gap) in enumerate(profiles):
+        for n in range(1, passes + 1):
+            script = pass_plan(bank, profile, float(mean_gap), chat_s, seed0 + 100 * pi + n,
+                               float(conv.get("followup_frac", 0.0)), int(conv.get("max_turns", 3)),
+                               float(conv.get("mean_think_s", 15.0)))
+            n_follow = sum(len(f) for _, _, f in script)
+            log(f"S10 {profile} pass {n}/{passes}: {len(script)} users, {n_follow} follow-ups "
+                f"planned, mean gap {mean_gap} s")
+            # t = 0: switched on, model out of memory
+            ctx.backend.unload()
+            ctx.loaded = False
+            # In flight the CM5 is powered on for the pass: the page cache is empty, so the
+            # model is read from the eMMC (cold load). Without sudo the load is warm (faster).
+            load_mode = "cold" if modelcard.can_drop_caches() and modelcard.drop_caches() else "warm"
+            if load_mode == "warm":
+                log("  WARNING: no sudo -> warm load (faster than in flight). Run with sudo.")
+            ctx.mon.set_phase(f"pass:{profile}:{n}", "")
+            T0 = time.perf_counter()
+            ld = ctx.backend.load()           # no prompt: model in RAM, KV cache still cold
+            ctx.loaded = True
+            t_load = time.perf_counter() - T0
+            if t_load > open_s:
+                log(f"  WARNING: load {t_load:.1f} s does not fit before LoRa opens ({open_s} s)")
+            t_open = T0 + open_s
+            t_close = t_open + chat_s
+            t_los = t_close + close_s
+            recs, lock, threads = [], threading.Lock(), []
+            seq = [0]
+
+            def ask(user, turn, t_arr, q, history, follow):
+                dt_ = t_arr - time.perf_counter()
+                if dt_ > 0:
+                    time.sleep(dt_)
+                temp0 = read_temp()
+                try:
+                    res = ctx.backend.generate(q["question_es"], n_predict, system=system,
+                                               history=history, chat=True, cache=True,
+                                               ignore_eos=False)
+                    err = None
+                except Exception as e:  # noqa: BLE001  one failure must not kill the pass
+                    res, err = {}, str(e)
+                t_end = time.perf_counter()
+                text = res.pop("text", "")
+                # Measured from the ARRIVAL (queueing included), not from when it is sent.
+                send_offset = (res["t_send"] - t_arr) if res.get("t_send") else None
+                ttft_c = res.get("ttft_s")
+                with lock:
+                    seq[0] += 1
+                    recs.append({
+                        "suite": "S10_pass", "variant": profile, "kv": "pass", "rep": n,
+                        "warmup": False, "question": q["id"], "topic": q["tema"], **res,
+                        "user": user, "turn": turn, "history_msgs": len(history),
+                        "t_arrival_s": round(t_arr - T0, 3), "t_end_s": round(t_end - T0, 3),
+                        "user_ttft_s": (ttft_c + send_offset)
+                        if ttft_c is not None and send_offset is not None else None,
+                        "user_e2e_s": t_end - t_arr,
+                        "served": err is None and t_end <= t_los,
+                        "hit_cap": (res.get("n_actual") or 0) >= n_predict,
+                        "temp_start_c": temp0, "temp_end_c": read_temp(),
+                        "flags": [] if err is None else ["error"], "error": err,
+                        "text": text, "pass_seq": seq[0]})
+                # The same user goes on talking after reading the answer (if there is time).
+                if follow and err is None:
+                    think, q2 = follow[0]
+                    t2 = t_end + think
+                    if t2 < t_close:
+                        h2 = history + [{"role": "user", "content": q["question_es"]},
+                                        {"role": "assistant", "content": text}]
+                        th = threading.Thread(target=ask, daemon=True,
+                                              args=(user, turn + 1, t2, q2, h2, follow[1:]))
+                        with lock:
+                            threads.append(th)
+                        th.start()
+
+            for u, (t_rel, q, follow) in enumerate(script):
+                th = threading.Thread(target=ask, daemon=True,
+                                      args=(u, 1, t_open + t_rel, q, [], follow))
+                threads.append(th)
+                th.start()
+            i = 0
+            while True:                       # follow-ups add threads while we wait
+                with lock:
+                    if i >= len(threads):
+                        break
+                    th = threads[i]
+                th.join()
+                i += 1
+            ctx.mon.set_phase("gap", "")
+            recs.sort(key=lambda r: r["t_arrival_s"])
+            for r in recs:
+                ctx.n += 1
+                r["id"] = f"S10-{ctx.n:05d}"
+                ctx.results.write(json.dumps(r, ensure_ascii=False) + "\n")
+            ctx.results.flush()
+            served = [r for r in recs if r["served"]]
+            ttft = sorted(r["user_ttft_s"] for r in served if r["user_ttft_s"] is not None)
+            ctx.extras.setdefault("s10_passes", []).append({
+                "profile": profile, "pass": n, "seed": seed0 + 100 * pi + n, "users": len(script),
+                "questions": len(recs), "followups": sum(1 for r in recs if r["turn"] > 1),
+                "served": len(served), "lost": len(recs) - len(served),
+                "load_s": round(t_load, 2), "load_backend_s": ld.get("load_backend_s"),
+                "load_mode": load_mode, "t0_perf": T0, "t_los_s": round(t_los - T0, 3),
+                "user_ttft_p50_s": ttft[len(ttft) // 2] if ttft else None,
+                "first_question_ttft_s": recs[0]["user_ttft_s"] if recs else None})
+            log(f"  served {len(served)}/{len(recs)} · user TTFT p50 "
+                f"{_f(ttft[len(ttft) // 2] if ttft else None)} s")
+            if n < passes or pi < len(profiles) - 1:
+                log("  cooling down between passes (the CM5 is off outside passes)...")
+                _wait_idle(ctx, float(cfg.get("cooldown_between_passes_max_s", 600)))
 
 SUITES = {"S0_system": s0_system, "S1_idle": s1_idle, "S2_load": s2_load,
           "S3_prefill": s3_prefill, "S4_generation": s4_generation, "S5_matrix": s5_matrix,
           "S6_kv_cache": s6_kv_cache, "S7_scenario": s7_scenario,
-          "S8_soak": s8_soak, "S9_threads": s9_threads}
+          "S8_soak": s8_soak, "S9_threads": s9_threads, "S10_pass": s10_pass}
 
 
 # --------------------------------------------------------------------------- #
@@ -507,6 +989,8 @@ def cmd_run(args):
     model = args.model or plan["backend"].get("model") or (Path(args.gguf).name if args.gguf else None)
     if not model:
         sys.exit("Give the model with --model (or --gguf with llama.cpp) or in config.yaml.")
+    if str(plan.get("method_version", "")).startswith("v1.0") and args.ambient_c is None:
+        sys.exit("Method v1.0: give the room temperature with --ambient-c (mandatory metadata).")
     backend = make_backend(plan, model)
     suites = args.suites.split(",") if args.suites else plan.get("suites", list(SUITES))
     board = args.board or modelcard.detect_board()
@@ -527,6 +1011,13 @@ def cmd_run(args):
         "method_version": plan.get("method_version"), "method_hash": mh, "plan": plan,
         "suites": suites, "started": datetime.now().isoformat(timespec="seconds"),
         "temp_start_c": read_temp(), "allow_placeholder": args.allow_placeholder,
+        # v1.0 mandatory metadata: room temperature and the exact question bank used
+        "ambient_temp_c": args.ambient_c,
+        # OLLAMA_NUM_PARALLEL decides whether simultaneous questions queue or run together:
+        # it changes S10/S11 a lot, so it is recorded (decision D24).
+        "server_env": server_env(backend.name),
+        "bank_sha": file_sha(resolve((plan.get("s10") or {}).get("bank_file"), plan_path.parent))
+        if (plan.get("s10") or {}).get("bank_file") else None,
         "is_demo": False,
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False, default=str))
@@ -538,7 +1029,7 @@ def cmd_run(args):
     mon.start()
     ctx = Ctx(plan, backend, mon, out, plan_path.parent)
     ctx.extras["model_path"] = card.get("model_path")
-    ctx.idle_temp = read_temp()
+    ctx.idle_temp = idle_temp_median(10)   # S1 refines it if it is in the plan
     status = "complete"
     try:
         for s in suites:
@@ -624,6 +1115,8 @@ def main():
     r.add_argument("--payload-commit", help="commit of the payload code being measured")
     r.add_argument("--board", help="pi5, pi4, cm5... (detected by default)")
     r.add_argument("--note", default="")
+    r.add_argument("--ambient-c", type=float,
+                   help="room temperature in °C (mandatory metadata from method v1.0)")
     r.add_argument("--allow-placeholder", action="store_true",
                    help="allow S6/S7 with the placeholder reference prompt (testing only)")
     r.set_defaults(fn=cmd_run)

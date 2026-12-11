@@ -1,0 +1,898 @@
+{
+  "version": "v1.0",
+  "fecha": "2026-12-01",
+  "fuente": "EstigiaDataset_3 (bloque trilingüe), análisis en analisis_dataset_estigia.Rmd",
+  "seleccion": "24 de charla y 8 por tema técnico, las más cercanas al centroide, sin casi duplicados (coseno > 0,85)",
+  "preguntas": [
+    {
+      "id": "Q01",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cuál es la misión Tandem-L?",
+      "question_en": "What is the Tandem-L mission?",
+      "question_ca": "Quina és la missió Tandem-L?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q02",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cuáles son los objetivos técnicos de la misión de Estigia?",
+      "question_en": "What are the technical objectives of the Stygia mission?",
+      "question_ca": "Quins són els objectius tècnics de la missió d?Estígia?",
+      "tok_llama_es": 19,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q03",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Qué es el programa Copérnico?",
+      "question_en": "What is the Copernicus program?",
+      "question_ca": "Què és el programa Copèrnic?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q04",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cuál es la misión de Integral?",
+      "question_en": "What is Integral's mission?",
+      "question_ca": "Quina és la missió d'Integral?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q05",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cuál es la importancia de la misión FLEX?",
+      "question_en": "What is the importance of the FLEX mission?",
+      "question_ca": "Quina és la importància de la missió FLEX?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q06",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cómo funciona el sistema de propulsión en Estigia?",
+      "question_en": "How does the propulsion system work in Styx?",
+      "question_ca": "Com funciona el sistema de propulsió a Estígia?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q07",
+      "tema": "Misiones espaciales",
+      "question_es": "¿Cuál es la misión de Euclides?",
+      "question_en": "What is Euclid's mission?",
+      "question_ca": "Quina és la missió d'Euclides?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q08",
+      "tema": "Misiones espaciales",
+      "question_es": "¿En qué consiste la misión Aeolus?",
+      "question_en": "What does the Aeolus mission consist of?",
+      "question_ca": "En què consisteix la missió Aeolus?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q09",
+      "tema": "PLN e IA",
+      "question_es": "¿Cómo interpretan los sistemas de PLN el lenguaje figurado?",
+      "question_en": "How do NLP systems interpret figurative language?",
+      "question_ca": "Com interpreten els sistemes de PLN el llenguatge figurat?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q10",
+      "tema": "PLN e IA",
+      "question_es": "¿Puede el PLN comprender el contexto?",
+      "question_en": "Can NLP understand the context?",
+      "question_ca": "El PLN pot comprendre el context?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q11",
+      "tema": "PLN e IA",
+      "question_es": "¿Cómo se utiliza el PLN en la redacción predictiva de textos?",
+      "question_en": "How is NLP used in predictive text writing?",
+      "question_ca": "Com s'utilitza el PLN a la redacció predictiva de textos?",
+      "tok_llama_es": 17,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q12",
+      "tema": "PLN e IA",
+      "question_es": "¿Para qué se utiliza el PLN?",
+      "question_en": "What is NLP used for?",
+      "question_ca": "Per què es fa servir el PLN?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q13",
+      "tema": "PLN e IA",
+      "question_es": "¿Cómo maneja el PLN los diferentes idiomas?",
+      "question_en": "How does NLP handle different languages?",
+      "question_ca": "Com maneja el PLN els diferents idiomes?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q14",
+      "tema": "PLN e IA",
+      "question_es": "¿Qué significa \"análisis semántico\" en PLN?",
+      "question_en": "What does \"semantic analysis\" mean in NLP?",
+      "question_ca": "Què significa \"anàlisi semàntica\" a PLN?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q15",
+      "tema": "PLN e IA",
+      "question_es": "¿Qué es la lematización en PLN?",
+      "question_en": "What is lemmatization in PLN?",
+      "question_ca": "Què és la lematització a PLN?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q16",
+      "tema": "PLN e IA",
+      "question_es": "¿Se puede utilizar el PLN para la traducción?",
+      "question_en": "Can NLP be used for translation?",
+      "question_ca": "Es pot fer servir el PLN per a la traducció?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q17",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Cómo alcanzan los cohetes la órbita?",
+      "question_en": "How do rockets reach orbit?",
+      "question_ca": "Com arriben els coets a l'òrbita?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q18",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Para qué se utilizan las sondas espaciales?",
+      "question_en": "What are space probes used for?",
+      "question_ca": "Per què es fan servir les sondes espacials?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q19",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Qué cohetes utiliza la ESA?",
+      "question_en": "What rockets does the ESA use?",
+      "question_ca": "Quins coets fa servir l'ESA?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q20",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Qué es el empuje en cohetería?",
+      "question_en": "What is thrust in rocketry?",
+      "question_ca": "Què és l'empenta en coeteria?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q21",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Qué función cumple el sistema de guiado de un cohete?",
+      "question_en": "What is the function of a rocket's guidance system?",
+      "question_ca": "Quina funció compleix el sistema de guiatge d'un coet?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q22",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Cómo abandonan las naves espaciales la órbita terrestre?",
+      "question_en": "How do spacecraft leave Earth orbit?",
+      "question_ca": "Com abandonen les naus espacials l'òrbita terrestre?",
+      "tok_llama_es": 19,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q23",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Cómo regresan las misiones con muestras del espacio?",
+      "question_en": "How do missions return with samples from space?",
+      "question_ca": "Com tornen les missions amb mostres de lespai?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q24",
+      "tema": "Cohetes y naves",
+      "question_es": "¿Cómo se planifican las órbitas para las misiones interplanetarias?",
+      "question_en": "How are orbits planned for interplanetary missions?",
+      "question_ca": "Com es planifiquen les òrbites per a les missions interplanetàries?",
+      "tok_llama_es": 20,
+      "tok_salamandra_es": 17
+    },
+    {
+      "id": "Q25",
+      "tema": "CubeSats",
+      "question_es": "¿Cómo se lanzan los CubeSats?",
+      "question_en": "How are CubeSats launched?",
+      "question_ca": "Com es llancen els CubeSats?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q26",
+      "tema": "CubeSats",
+      "question_es": "¿Cómo navegan los CubeSats en el espacio?",
+      "question_en": "How do CubeSats navigate in space?",
+      "question_ca": "Com naveguen els CubeSats a l'espai?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q27",
+      "tema": "CubeSats",
+      "question_es": "¿Cómo prueban los CubeSats las nuevas tecnologías espaciales?",
+      "question_en": "How do CubeSats test new space technologies?",
+      "question_ca": "Com proven els CubeSats les noves tecnologies espacials?",
+      "tok_llama_es": 18,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q28",
+      "tema": "CubeSats",
+      "question_es": "¿Qué son los CubeSats?",
+      "question_en": "What are CubeSats?",
+      "question_ca": "Què són els CubeSats?",
+      "tok_llama_es": 8,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q29",
+      "tema": "CubeSats",
+      "question_es": "¿Pueden los CubeSats funcionar como estaciones meteorológicas espaciales?",
+      "question_en": "Can CubeSats function as space weather stations?",
+      "question_ca": "Els CubeSats poden funcionar com a estacions meteorològiques espacials?",
+      "tok_llama_es": 20,
+      "tok_salamandra_es": 16
+    },
+    {
+      "id": "Q30",
+      "tema": "CubeSats",
+      "question_es": "¿Se pueden utilizar los CubeSats para la fabricación espacial?",
+      "question_en": "Can CubeSats be used for space manufacturing?",
+      "question_ca": "Es poden fer servir els CubeSats per a la fabricació espacial?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q31",
+      "tema": "CubeSats",
+      "question_es": "¿Contribuyen los CubeSats a la basura espacial?",
+      "question_en": "Do CubeSats contribute to space debris?",
+      "question_ca": "Contribueixen els CubeSats a les escombraries espacials?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q32",
+      "tema": "CubeSats",
+      "question_es": "¿Se pueden utilizar los CubeSats con fines comerciales?",
+      "question_en": "Can CubeSats be used for commercial purposes?",
+      "question_ca": "Es poden fer servir els CubeSats amb fins comercials?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q33",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué fenómeno espacial te encantaría ver de cerca?",
+      "question_en": "What space phenomenon would you love to see up close?",
+      "question_ca": "Quin fenomen espacial us encantaria veure de prop?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q34",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué es lo más raro que has visto en el espacio?",
+      "question_en": "What's the strangest thing you've ever seen in space?",
+      "question_ca": "Què és el més estrany que has vist a l'espai?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q35",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué es lo más genial de estar en órbita?",
+      "question_en": "What's the coolest thing about being in orbit?",
+      "question_ca": "Què és el més genial d'estar en òrbita?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q36",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Tomas siestas en órbita?",
+      "question_en": "Do you take naps in orbit?",
+      "question_ca": "Tomes migdiades en òrbita?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q37",
+      "tema": "Charla con Estigia",
+      "question_es": "¿En qué piensas mientras orbitas la Tierra?",
+      "question_en": "What do you think about while orbiting the Earth?",
+      "question_ca": "En què penses mentre orbites la Terra?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q38",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Cuál es tu festividad terrestre favorita vista desde el espacio?",
+      "question_en": "What's your favorite Earth holiday as seen from space?",
+      "question_ca": "Quina és la teva festivitat terrestre preferida vista des de l'espai?",
+      "tok_llama_es": 17,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q39",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Alguna vez te ha aparecido un planeta en una foto?",
+      "question_en": "Has a planet ever appeared in a photograph?",
+      "question_ca": "Alguna vegada us ha aparegut un planeta en una foto?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q40",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué te pones para una fiesta espacial?",
+      "question_en": "What do you wear to a space party?",
+      "question_ca": "Què et poses per a una festa espacial?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q41",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué es lo más impresionante de la Tierra vista desde el espacio?",
+      "question_en": "What is the most impressive thing about Earth seen from space?",
+      "question_ca": "Què és el més impressionant de la Terra vista des de lespai?",
+      "tok_llama_es": 17,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q42",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Te produce cosquillas el polvo espacial?",
+      "question_en": "Does space dust tickle you?",
+      "question_ca": "Et produeix pessigolles la pols espacial?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q43",
+      "tema": "Charla con Estigia",
+      "question_es": "Si pudieras traer un recuerdo del espacio, ¿cuál sería?",
+      "question_en": "If you could bring back one souvenir from space, what would it be?",
+      "question_ca": "Si poguessis portar un record de lespai, quin seria?",
+      "tok_llama_es": 18,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q44",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué es lo más solitario de estar en el espacio?",
+      "question_en": "What is the loneliest thing about being in space?",
+      "question_ca": "Què és el més solitari de ser a l'espai?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q45",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué se siente al estar en el espacio?",
+      "question_en": "What does it feel like to be in space?",
+      "question_ca": "Què se sent en estar a l'espai?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q46",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Puedes verme desde el espacio?",
+      "question_en": "Can you see me from space?",
+      "question_ca": "Podeu veure'm des de l'espai?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q47",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Cuál es tu chiste espacial favorito?",
+      "question_en": "What's your favorite space joke?",
+      "question_ca": "Quin és el teu acudit espacial favorit?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q48",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Cómo fue tu lanzamiento al espacio?",
+      "question_en": "How was your launch into space?",
+      "question_ca": "Com va ser el teu llançament a lespai?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q49",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Has visto algún pirata espacial?",
+      "question_en": "Have you ever seen a space pirate?",
+      "question_ca": "Has vist cap pirata espacial?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 7
+    },
+    {
+      "id": "Q50",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Has encontrado algún tesoro espacial?",
+      "question_en": "Have you found any space treasure?",
+      "question_ca": "Has trobat cap tresor espacial?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 7
+    },
+    {
+      "id": "Q51",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué te hace feliz en el espacio?",
+      "question_en": "What makes you happy in space?",
+      "question_ca": "Què et fa feliç a l'espai?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q52",
+      "tema": "Charla con Estigia",
+      "question_es": "Si pudieras traer algo de la Tierra al espacio, ¿qué sería?",
+      "question_en": "If you could bring something from Earth into space, what would it be?",
+      "question_ca": "Si poguessis portar alguna cosa de la Terra a l'espai, què seria?",
+      "tok_llama_es": 19,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q53",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Alguna vez juegas al escondite con la Tierra?",
+      "question_en": "Do you ever play hide-and-seek with the Earth?",
+      "question_ca": "Alguna vegada jugues a fet i amagar amb la Terra?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q54",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Qué es lo más aterrador del espacio?",
+      "question_en": "What is the scariest thing about space?",
+      "question_ca": "Què és el més esfereïdor de l'espai?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q55",
+      "tema": "Charla con Estigia",
+      "question_es": "Si pudieras visitar un planeta, ¿cuál sería?",
+      "question_en": "If you could visit any planet, which one would it be?",
+      "question_ca": "Si poguessis visitar un planeta, quin seria?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q56",
+      "tema": "Charla con Estigia",
+      "question_es": "¿Tienes un jardín en el espacio?",
+      "question_en": "Do you have a garden in space?",
+      "question_ca": "Tens un jardí a l'espai?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q57",
+      "tema": "Satélites en general",
+      "question_es": "¿Cuál es la importancia de los enjambres de satélites?",
+      "question_en": "What is the importance of satellite swarms?",
+      "question_ca": "Quina és la importància dels eixams de satèl·lits?",
+      "tok_llama_es": 18,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q58",
+      "tema": "Satélites en general",
+      "question_es": "¿Cómo se lanzan los satélites?",
+      "question_en": "How are satellites launched?",
+      "question_ca": "Com es llancen els satèl·lits?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q59",
+      "tema": "Satélites en general",
+      "question_es": "¿Qué alimenta los satélites?",
+      "question_en": "What powers satellites?",
+      "question_ca": "Què alimenta els satèl·lits?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 7
+    },
+    {
+      "id": "Q60",
+      "tema": "Satélites en general",
+      "question_es": "¿Cómo ayudan los satélites en la navegación marítima?",
+      "question_en": "How do satellites help in maritime navigation?",
+      "question_ca": "Com ajuden els satèl·lits a la navegació marítima?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q61",
+      "tema": "Satélites en general",
+      "question_es": "¿Cómo se posicionan los satélites de comunicaciones?",
+      "question_en": "How are communications satellites positioned?",
+      "question_ca": "Com es posicionen els satèl·lits de comunicacions?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q62",
+      "tema": "Satélites en general",
+      "question_es": "¿Qué retos afrontan los satélites?",
+      "question_en": "What challenges do satellites face?",
+      "question_ca": "Quins reptes afronten els satèl·lits?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q63",
+      "tema": "Satélites en general",
+      "question_es": "¿Cómo ayudan los satélites en la investigación científica?",
+      "question_en": "How do satellites help in scientific research?",
+      "question_ca": "Com ajuden els satèl·lits a la investigació científica?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q64",
+      "tema": "Satélites en general",
+      "question_es": "¿Qué determina la órbita de un satélite?",
+      "question_en": "What determines the orbit of a satellite?",
+      "question_ca": "Què determina l?òrbita d?un satèl·lit?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q65",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es una órbita areoestacionaria?",
+      "question_en": "What is an areostationary orbit?",
+      "question_ca": "Què és una òrbita areoestacionària?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q66",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es la inclinación de una órbita?",
+      "question_en": "What is the inclination of an orbit?",
+      "question_ca": "Què és la inclinació d‟una òrbita?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q67",
+      "tema": "Órbitas",
+      "question_es": "¿Qué determina el período de una órbita?",
+      "question_en": "What determines the period of an orbit?",
+      "question_ca": "Què determina el període d‟una òrbita?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q68",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es una órbita retrógrada?",
+      "question_en": "What is a retrograde orbit?",
+      "question_ca": "Què és una òrbita retrògrada?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q69",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es la mecánica orbital?",
+      "question_en": "What is orbital mechanics?",
+      "question_ca": "Què és la mecànica orbital?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q70",
+      "tema": "Órbitas",
+      "question_es": "¿Cómo afectan las alineaciones planetarias a las trayectorias de las naves espaciales?",
+      "question_en": "How do planetary alignments affect the trajectories of spacecraft?",
+      "question_ca": "Com afecten les alineacions planetàries les trajectòries de les naus espacials?",
+      "tok_llama_es": 23,
+      "tok_salamandra_es": 20
+    },
+    {
+      "id": "Q71",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es una órbita terrestre baja?",
+      "question_en": "What is a low Earth orbit?",
+      "question_ca": "Què és una òrbita terrestre baixa?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 10
+    },
+    {
+      "id": "Q72",
+      "tema": "Órbitas",
+      "question_es": "¿Qué es la velocidad orbital?",
+      "question_en": "What is orbital speed?",
+      "question_ca": "Què és la velocitat orbital?",
+      "tok_llama_es": 7,
+      "tok_salamandra_es": 7
+    },
+    {
+      "id": "Q73",
+      "tema": "UPV",
+      "question_es": "¿Qué áreas de estudio ofrece la UPV?",
+      "question_en": "What areas of study does the UPV offer?",
+      "question_ca": "Quines àrees destudi ofereix la UPV?",
+      "tok_llama_es": 10,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q74",
+      "tema": "UPV",
+      "question_es": "¿Qué becas ofrece la UPV?",
+      "question_en": "What scholarships does the UPV offer?",
+      "question_ca": "Quines beques ofereix la UPV?",
+      "tok_llama_es": 9,
+      "tok_salamandra_es": 8
+    },
+    {
+      "id": "Q75",
+      "tema": "UPV",
+      "question_es": "¿Qué facultades y escuelas tiene la UPV?",
+      "question_en": "What faculties and schools does the UPV have?",
+      "question_ca": "Quines facultats i escoles té la UPV?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q76",
+      "tema": "UPV",
+      "question_es": "¿Qué instalaciones de investigación tiene la UPV?",
+      "question_en": "What research facilities does the UPV have?",
+      "question_ca": "Quines instal·lacions de recerca té la UPV?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q77",
+      "tema": "UPV",
+      "question_es": "¿Cuántos grados oferta la UPV?",
+      "question_en": "How many degrees does the UPV offer?",
+      "question_ca": "Quants graus ofereix la UPV?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q78",
+      "tema": "UPV",
+      "question_es": "¿Cuál es el enfoque pedagógico de la UPV?",
+      "question_en": "What is the UPV's pedagogical approach?",
+      "question_ca": "Quin és lenfocament pedagògic de la UPV?",
+      "tok_llama_es": 17,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q79",
+      "tema": "UPV",
+      "question_es": "¿Qué es el UPV?",
+      "question_en": "What is the UPV?",
+      "question_ca": "Què és l'UPV?",
+      "tok_llama_es": 7,
+      "tok_salamandra_es": 6
+    },
+    {
+      "id": "Q80",
+      "tema": "UPV",
+      "question_es": "¿Qué servicios de apoyo ofrece la UPV a los estudiantes?",
+      "question_en": "What support services does the UPV offer to students?",
+      "question_ca": "Quins serveis de suport ofereix la UPV als estudiants?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q81",
+      "tema": "ESA",
+      "question_es": "¿Qué papel desempeña la ESA en la ciencia espacial?",
+      "question_en": "What role does ESA play in space science?",
+      "question_ca": "Quin paper té l'ESA a la ciència espacial?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 12
+    },
+    {
+      "id": "Q82",
+      "tema": "ESA",
+      "question_es": "¿Cómo contribuye la serie PROBA a la misión de la ESA?",
+      "question_en": "How does the PROBA series contribute to ESA's mission?",
+      "question_ca": "Com contribueix la sèrie PROBA a la missió de l'ESA?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q83",
+      "tema": "ESA",
+      "question_es": "¿Qué hace el programa de observación de la Tierra de la ESA?",
+      "question_en": "What does the ESA Earth observation program do?",
+      "question_ca": "Què fa el programa d‟observació de la Terra de l‟ESA?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q84",
+      "tema": "ESA",
+      "question_es": "¿Cuál es el propósito de la ESA?",
+      "question_en": "What is the purpose of the ESA?",
+      "question_ca": "Quin és el propòsit de l'ESA?",
+      "tok_llama_es": 11,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q85",
+      "tema": "ESA",
+      "question_es": "¿Cómo aborda la ESA la sostenibilidad espacial?",
+      "question_en": "How does ESA address space sustainability?",
+      "question_ca": "Com aborda l'ESA la sostenibilitat espacial?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q86",
+      "tema": "ESA",
+      "question_es": "¿Cómo benefician a la humanidad las misiones de la ESA?",
+      "question_en": "How do ESA missions benefit humanity?",
+      "question_ca": "Com beneficien les missions de l'ESA a la humanitat?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 14
+    },
+    {
+      "id": "Q87",
+      "tema": "ESA",
+      "question_es": "¿Cuáles son las misiones más importantes de la ESA?",
+      "question_en": "What are ESA's most important missions?",
+      "question_ca": "Quines són les missions més importants de l'ESA?",
+      "tok_llama_es": 15,
+      "tok_salamandra_es": 13
+    },
+    {
+      "id": "Q88",
+      "tema": "ESA",
+      "question_es": "¿Qué misiones futuras está planeando la ESA?",
+      "question_en": "What future missions is ESA planning?",
+      "question_ca": "Quines futures missions planeja l'ESA?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q89",
+      "tema": "LoRa",
+      "question_es": "¿Cómo se utiliza LoRa en las ciudades inteligentes?",
+      "question_en": "How is LoRa used in smart cities?",
+      "question_ca": "Com s'utilitza LoRa a les ciutats intel·ligents?",
+      "tok_llama_es": 13,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q90",
+      "tema": "LoRa",
+      "question_es": "¿Cuáles son las ventajas de utilizar LoRa para aplicaciones de redes inteligentes?",
+      "question_en": "What are the advantages of using LoRa for smart grid applications?",
+      "question_ca": "Quins són els avantatges d'utilitzar LoRa per a aplicacions de xarxes intel·ligents?",
+      "tok_llama_es": 20,
+      "tok_salamandra_es": 16
+    },
+    {
+      "id": "Q91",
+      "tema": "LoRa",
+      "question_es": "¿Cuáles son las limitaciones de LoRa?",
+      "question_en": "What are the limitations of LoRa?",
+      "question_ca": "Quines són les limitacions de LoRa?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 11
+    },
+    {
+      "id": "Q92",
+      "tema": "LoRa",
+      "question_es": "¿Qué dispositivos utilizan la tecnología LoRa?",
+      "question_en": "What devices use LoRa technology?",
+      "question_ca": "Quins dispositius utilitzen la tecnologia LoRa?",
+      "tok_llama_es": 12,
+      "tok_salamandra_es": 9
+    },
+    {
+      "id": "Q93",
+      "tema": "LoRa",
+      "question_es": "¿Qué relación existe entre LoRa y LoRaWAN y el IoT?",
+      "question_en": "What is the relationship between LoRa and LoRaWAN and the IoT?",
+      "question_ca": "Quina relació hi ha entre LoRa i LoRaWAN i l'IoT?",
+      "tok_llama_es": 16,
+      "tok_salamandra_es": 16
+    },
+    {
+      "id": "Q94",
+      "tema": "LoRa",
+      "question_es": "¿Cómo es posible que LoRa sea compatible con las tecnologías de redes inteligentes?",
+      "question_en": "How is it possible that LoRa is compatible with smart grid technologies?",
+      "question_ca": "Com és possible que LoRa sigui compatible amb les tecnologies de xarxes intel·ligents?",
+      "tok_llama_es": 19,
+      "tok_salamandra_es": 16
+    },
+    {
+      "id": "Q95",
+      "tema": "LoRa",
+      "question_es": "¿Cuál es el papel de las pasarelas en las redes LoRa?",
+      "question_en": "What is the role of catwalks in LoRa networks?",
+      "question_ca": "Quin és el paper de les passarel·les a les xarxes LoRa?",
+      "tok_llama_es": 17,
+      "tok_salamandra_es": 15
+    },
+    {
+      "id": "Q96",
+      "tema": "LoRa",
+      "question_es": "¿Qué avances se esperan en la tecnología LoRa?",
+      "question_en": "What advances are expected in LoRa technology?",
+      "question_ca": "Quins avenços s'esperen a la tecnologia LoRa?",
+      "tok_llama_es": 14,
+      "tok_salamandra_es": 11
+    }
+  ],
+  "perfiles": {
+    "uso_real": {
+      "Charla con Estigia": 0.3,
+      "Satélites en general": 0.1054,
+      "UPV": 0.0915,
+      "LoRa": 0.0849,
+      "Cohetes y naves": 0.0817,
+      "PLN e IA": 0.0792,
+      "CubeSats": 0.0784,
+      "Misiones espaciales": 0.0637,
+      "Órbitas": 0.0613,
+      "ESA": 0.0539
+    },
+    "educativo": {
+      "Charla con Estigia": 0.6,
+      "Satélites en general": 0.0602,
+      "UPV": 0.0523,
+      "LoRa": 0.0485,
+      "Cohetes y naves": 0.0467,
+      "PLN e IA": 0.0453,
+      "CubeSats": 0.0448,
+      "Misiones espaciales": 0.0364,
+      "Órbitas": 0.035,
+      "ESA": 0.0308
+    }
+  }
+}
