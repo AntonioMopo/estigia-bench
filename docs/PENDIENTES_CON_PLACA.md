@@ -40,3 +40,8 @@ Se marca cada una al hacerla y, si cambia algo, se apunta la decisión en DECISI
 - Elegir el modelo juez para RAGAS (en un PC, mucho mayor que el de Estigia, siempre el mismo) y pasar `tools/eval_rag.py`.
 - Revisión manual de las 15 respuestas de `s12_manual_review.csv` para evaluar RAGAS.
 - Ver si el k y el tamaño de fragmento de Amany caben en el contexto (cada fragmento suma unos 230 tokens de prompt).
+
+## Abiertos tras el taller del 11 dic
+- Qwen3.5: `prompt_length_out_of_tolerance` en S4/S8 (la plantilla de chat de Qwen añade tokens); revisar la calibración de prompts para este modelo.
+- Decidir con Amany si Estigia razonará (`think`) o no, y medir el caso elegido.
+- Disipador de vuelo (Térmica) y repetir con él.

@@ -119,6 +119,17 @@ El techo contaba todos los pesos como leídos por token, y Estigia3 salía al 12
 Tarjeta "Benchmark del RAG" (Tono + Amany). Banco RAG v1: 37 preguntas (29 de Amany + 8 nuevas: 3 con respuesta y 5 negativas del tema con trampa), cada una con la **cita textual** de su evidencia, comprobada contra el PDF (30/30). La recuperación se puntúa por texto (un fragmento acierta si contiene ≥ 80 % de la cita, en orden), no por el id del fragmento: así el benchmark vale aunque cambie el documento o su troceado. Métricas: hit@k, MRR y recall de evidencia; latencia añadida midiendo la misma pregunta con y sin contexto (pares, orden alternado); en español y en inglés. La calidad de la respuesta (fidelidad al contexto y acierto) la puntúa RAGAS fuera de la placa, con un modelo juez en un PC (`tools/eval_rag.py`), más una revisión manual de 15 respuestas para evaluar RAGAS como herramienta. El RAG de Amany se enchufa con un adaptador de dos métodos (`tools/rag_adapter_template.py`); BM25 queda como recuperador de referencia fijo. Plan aparte (`config_rag.yaml`, método v1.1-rag); el hash del método solo incluye S12 si está configurada, así que los hashes de la v1.0 no cambian.
 Hallazgos al construirlo: (1) Amany usó la propuesta FYS de **octubre de 2022**; hay versiones de nov 2022 y nov 2024 con datos distintos (vida orbital, pases, micro del TT&C). Falta decidir qué documentos lleva Estigia. (2) Con BM25 (k = 3), las preguntas en inglés recuperan la evidencia el 87 % de las veces y las mismas en español el 13 %: los documentos están en inglés y los usuarios preguntarán en español. La búsqueda tiene que ser multilingüe (embeddings multilingües o traducir la pregunta).
 
+**D28 · 11 dic 2026 · Desde ahora se mide sin ventilador.**
+Decisión del equipo: en vuelo no hay ventilador. De momento la CM5 va además sin disipador (chip al aire), que es el peor caso: en vuelo llevará un disipador aún por definir (preguntar a Térmica). Con el chip al aire la placa llega a 80–85 °C y entra en throttling en cuanto genera de forma continua. Cada run lo dice en `--note`.
+
+**D29 · 11 dic 2026 · Modelos que razonan: opción `--think`.**
+Con `qwen3.5:0.8b`, la S10 rápida dio 2 de 29 servidas y el TTFT vacío: el modelo gastaba sus tokens "pensando" y Ollama manda ese razonamiento por un canal aparte (`thinking`), que el bench no contaba. Ahora `--think off` le pide a Ollama que no razone (se guarda en el plan y entra en el hash), y si razona se registra aparte (`thinking_chunks`, `ttft_think_s`); el TTFT sigue siendo el de la primera palabra visible. Comprobado en la CM5: con `--think off` sale TTFT (p50 10,5 s en la S10 rápida).
+
+**Primeras medidas en la CM5 con la v1.1 (11 dic 2026, taller, sin ventilador ni disipador).**
+- RAG de Amany (multilingual-e5-small, trozos de 800, k = 3), solo búsqueda, 30 preguntas con evidencia: hit@3 63 % en español y 80 % en inglés (MRR 0,46 y 0,71); búsqueda en 76 ms. Fallan en los dos idiomas DB-07, DB-10, DB-12, DB-15 y FYS-10 (cifras y tablas). Con el contexto el prompt sube a 800–1.100 tokens y la primera palabra tarda 13–33 s; sin RAG, gemma3:1b se alarga hasta 200–300 tokens, así que el tiempo total queda parecido.
+- Carga del modelo en frío: unos 8 s (cabe en los 45 s antes de que abra LoRa).
+- Fallos corregidos en S12: el warmup usaba la primera pregunta medida (le dejaba la caché hecha y su TTFT salía de 0,12 s); la ruta del RAG con `sudo`; documentos sin preguntas.
+
 ## Ideas descartadas o aplazadas
 
 **X1 · Validar las 10 preguntas actuales y congelar (opción A).**
