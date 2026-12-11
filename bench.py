@@ -1066,8 +1066,13 @@ def s12_rag(ctx: Ctx):
                            "index_s": round(time.perf_counter() - t, 2),
                            "chunks": getattr(retr, "n_chunks", None) or len(getattr(retr, "chunks", []))})
         log(f"S12 index '{gname}': {index_info[-1]['chunks']} chunks in {index_info[-1]['index_s']} s")
-        first = qs[0][f"pregunta_{langs[0]}"]
-        ask(builder(first, retr.search(first, k)), "rag", "warmup", warmup=True)
+        if not qs:
+            log(f"S12 index '{gname}': no questions for this document, skipped")
+            continue
+        # warmup with a fixed text that is never measured: loads the model and the code paths
+        # without leaving the first measured prompt in the KV prefix cache
+        warm = "Estigia warmup question: what is a CubeSat?"
+        ask(builder(warm, retr.search(warm, k)), "rag", "warmup", warmup=True)
         for q in qs:
             for lang in langs:
                 question = q.get(f"pregunta_{lang}") or ""

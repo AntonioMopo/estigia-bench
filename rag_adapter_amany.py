@@ -8,14 +8,23 @@ config_rag.yaml:
     retriever: "rag_adapter_amany:AmanyRAG"
     retriever_options: {repo_path: "../estigia-rag"}
 """
+import os
 import sys
 import tempfile
 from pathlib import Path
 
 
+def _user_path(p):
+    """~ of the real user even under sudo (sudo sets HOME=/root)."""
+    p = str(p)
+    if p.startswith("~") and os.environ.get("SUDO_USER"):
+        p = p.replace("~", str(Path("/home") / os.environ["SUDO_USER"]), 1)
+    return Path(p).expanduser().resolve()
+
+
 class AmanyRAG:
     def __init__(self, repo_path="../estigia-rag", config="config.yaml", db_path=None):
-        self.repo = Path(repo_path).expanduser().resolve()
+        self.repo = _user_path(repo_path)
         if not (self.repo / "rag").is_dir():
             raise RuntimeError(f"Amany's RAG not found in {self.repo} (git clone https://github.com/aymrl/Estigia-rag)")
         sys.path.insert(0, str(self.repo))
