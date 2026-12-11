@@ -1188,6 +1188,8 @@ def cmd_run(args):
         sys.exit("Give the model with --model (or --gguf with llama.cpp) or in config.yaml.")
     if str(plan.get("method_version", "")).startswith("v1.0") and args.ambient_c is None:
         sys.exit("Method v1.0: give the room temperature with --ambient-c (mandatory metadata).")
+    if args.think:                         # D29: reasoning models (qwen3.5) answer only after thinking
+        plan.setdefault("inference", {})["think"] = args.think == "on"
     backend = make_backend(plan, model)
     suites = args.suites.split(",") if args.suites else plan.get("suites", list(SUITES))
     board = args.board or modelcard.detect_board()
@@ -1313,6 +1315,8 @@ def main():
     r.add_argument("--payload-commit", help="commit of the payload code being measured")
     r.add_argument("--board", help="pi5, pi4, cm5... (detected by default)")
     r.add_argument("--note", default="")
+    r.add_argument("--think", choices=["on", "off"],
+                   help="reasoning models (Qwen3.x): send think=true/false to Ollama (default: model's)")
     r.add_argument("--ambient-c", type=float,
                    help="room temperature in °C (mandatory metadata from method v1.0)")
     r.add_argument("--allow-placeholder", action="store_true",

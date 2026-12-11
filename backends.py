@@ -83,12 +83,15 @@ class OllamaBackend(Backend):
     proc_names = ("ollama",)
 
     def __init__(self, url: str, model: str, base_options: dict, keep_alive="30m",
-                 timeout: float = 900):
+                 timeout: float = 900, think=None):
         self.url = url.rstrip("/")
         self.model = model
         self.base_options = {k: v for k, v in base_options.items() if v is not None}
         self.keep_alive = keep_alive
         self.timeout = timeout
+        # Reasoning models (Qwen3.x, ...) stream their "thinking" apart from the answer.
+        # None = Ollama default; False/True = sent as "think" (D29).
+        self.think = think
 
     # -- information ------------------------------------------------------ #
     def _get(self, path):
@@ -160,16 +163,21 @@ class OllamaBackend(Backend):
                    list(history or []) + [{"role": "user", "content": prompt}]
             body = {"model": self.model, "messages": msgs, "stream": True,
                     "options": opts, "keep_alive": self.keep_alive}
+            if self.think is not None:
+                body["think"] = self.think
         else:
             path = "/api/generate"
             body = {"model": self.model, "prompt": prompt, "stream": True, "raw": raw,
                     "options": opts, "keep_alive": self.keep_alive}
             if system and not raw:
                 body["system"] = system
+            if self.think is not None and not raw:
+                body["think"] = self.think
         # Ollama exposes neither "ignore_eos" nor a way to disable the prefix
         # cache: cold-cache control is done with a unique prefix (see bench.py).
 
         token_times, parts, final = [], [], {}
+        think_times = []
         if phase_cb:
             phase_cb("prefill")
         t_send = _now()
@@ -182,6 +190,11 @@ class OllamaBackend(Backend):
                 if "error" in msg:
                     raise RuntimeError(msg["error"])
                 piece = msg.get("response") if not chat else (msg.get("message") or {}).get("content", "")
+                thought = msg.get("thinking") if not chat else (msg.get("message") or {}).get("thinking")
+                if thought:
+                    if not think_times and not token_times and phase_cb:
+                        phase_cb("decode")
+                    think_times.append(_now())
                 if piece:
                     if not token_times and phase_cb:
                         phase_cb("decode")
@@ -195,6 +208,10 @@ class OllamaBackend(Backend):
             phase_cb("gap")
 
         res = _client_stats(t_send, token_times, t_end)
+        # time to the first visible word stays ttft_s; the thinking is recorded apart
+        res["thinking_chunks"] = len(think_times)
+        if think_times:
+            res["ttft_think_s"] = think_times[0] - t_send
         p_n = final.get("prompt_eval_count")
         p_s = _ns_to_s(final.get("prompt_eval_duration"))
         g_n = final.get("eval_count")
@@ -268,6 +285,7 @@ class LlamaCppBackend(Backend):
                 body[k_dst] = o[k_src]
 
         token_times, parts, final = [], [], {}
+        think_times = []
         if phase_cb:
             phase_cb("prefill")
         t_send = _now()
@@ -317,7 +335,8 @@ def make_backend(cfg: dict, model: str) -> Backend:
     base = {"temperature": inf.get("temperature", 0), "seed": inf.get("seed", 42),
             "num_ctx": inf.get("num_ctx"), "num_thread": inf.get("num_thread")}
     if b["type"] == "ollama":
-        return OllamaBackend(b["url"], model, base, keep_alive=inf.get("keep_alive", "30m"))
+        return OllamaBackend(b["url"], model, base, keep_alive=inf.get("keep_alive", "30m"),
+                             think=inf.get("think"))
     if b["type"] == "llamacpp":
         base.pop("num_ctx"), base.pop("num_thread")  # fixed when llama-server starts
         return LlamaCppBackend(b["url"], model, base)
