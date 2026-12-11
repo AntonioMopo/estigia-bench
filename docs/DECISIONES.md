@@ -130,6 +130,12 @@ Con `qwen3.5:0.8b`, la S10 rápida dio 2 de 29 servidas y el TTFT vacío: el mod
 - Carga del modelo en frío: unos 8 s (cabe en los 45 s antes de que abra LoRa).
 - Fallos corregidos en S12: el warmup usaba la primera pregunta medida (le dejaba la caché hecha y su TTFT salía de 0,12 s); la ruta del RAG con `sudo`; documentos sin preguntas.
 
+**D30 · 11 dic 2026 · "RAG ligero": barrido de variantes para bajar la latencia.**
+En la placa, el RAG añade 800–1.100 tokens y la primera palabra tarda 13–33 s; la búsqueda solo 76 ms. El coste está en el tamaño del contexto (mínimo ~16 s a la mejor velocidad de prefill vista, ~63 tok/s) y el calor lo puede doblar. `tools/rag_sweep.py` prueba, solo con la búsqueda, 6 variantes del RAG de Amany (fragmentos de 800 o 400 caracteres, k = 3 o 2, recorte a las frases más parecidas a la pregunta) y mide acierto (hit@k, MRR) frente a tokens de prompt (contados con el modelo real), además de si un umbral de similitud permite saltarse el RAG en las preguntas de charla. Después, solo la variante ganadora se mide completa con la S12.
+
+**D31 · 11 dic 2026 · Térmica provisional: dos escenarios que acotan el vuelo.**
+Un contacto de Pedro prepara el disipador y dirá a qué temperatura irá la placa. Mientras tanto se mide en dos escenarios: pesimista, al aire (80–85 °C, con throttling), y realista provisional, con un ventilador PWM en el conector FAN de la IO Board que solo arranca a 70 °C (termostato). Motivo: lo que cambia el rendimiento es pasar o no de unos 80 °C (umbral de throttling); por debajo, la velocidad es casi la misma. 70 °C sale de estimar el chip con disipador entre 65 y 80 °C (ambiente interior estimado de 55–62 °C, más 10–20 °C por ~6–7 W). Pregunta para Térmica: en régimen, con el payload generando, ¿la CM5 queda por debajo de 80 °C? Cuando llegue el dato, se cambia el 70 por el real.
+
 ## Ideas descartadas o aplazadas
 
 **X1 · Validar las 10 preguntas actuales y congelar (opción A).**
