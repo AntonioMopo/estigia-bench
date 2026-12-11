@@ -47,18 +47,16 @@ s1:
   seconds_per_state: 120
 s12:
   bank_file: prompts/banco_rag_v1.csv
+  # one index per document, as Amany's RAG works (bank document name -> PDF in rag_docs/)
   documents:
-  - rag_docs/Design_Book_of_Estigia (25_02_2026).pdf
-  - rag_docs/FYS_oct2022.pdf
-  retriever: bm25
+    Design_Book_of_Estigia.pdf: rag_docs/Design_Book_of_Estigia (25_02_2026).pdf
+    FYS-Design-Booster_Proposal_Estigia.pdf: rag_docs/FYS_oct2022.pdf
+  retriever: rag_adapter_amany:AmanyRAG     # Amany's RAG (multilingual-e5-small + Chroma); "bm25" = reference
   retriever_options:
-    chunk_chars: 1000
-    overlap: 200
-  k: 3
+    repo_path: ~/Desktop/estigia-rag        # where Amany cloned https://github.com/aymrl/Estigia-rag on the CM5
+  k: 3                                      # Amany's top_k
   match_threshold: 0.8
-  languages:
-  - es
-  - en
-  num_predict: 300
+  languages: [es, en]
+  num_predict: 300                          # Amany's max_tokens
   no_rag_baseline: true
-  system_file: prompts/reference_v1.json
+  use_system: false                         # Amany's pipeline sends only her prompt (no system prompt)

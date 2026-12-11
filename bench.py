@@ -85,7 +85,9 @@ def method_hash(plan: dict, plan_dir: Path) -> str:
         m["s12"] = plan["s12"]                # v1.0 hashes stay the same
         s12 = plan["s12"]
         m["rag_bank_sha"] = file_sha(resolve(s12["bank_file"], plan_dir)) if s12.get("bank_file") else None
-        m["rag_docs_sha"] = [file_sha(resolve(d, plan_dir)) for d in s12.get("documents", [])]
+        docs = s12.get("documents", [])
+        docs = list(docs.values()) if isinstance(docs, dict) else docs
+        m["rag_docs_sha"] = [file_sha(resolve(d, plan_dir)) for d in docs]
     m["synth"] = SYNTH_VERSION
     blob = json.dumps(m, sort_keys=True, ensure_ascii=False).encode()
     return hashlib.sha256(blob).hexdigest()[:12]
@@ -1015,26 +1017,37 @@ def s12_rag(ctx: Ctx):
        the difference in prompt tokens and TTFT is the latency the RAG adds.
     3. answers, context and expected answer go to s12_rag.jsonl for the offline judge
        (tools/eval_rag.py, RAGAS: faithfulness and correctness; abstention on negatives).
+
+    `documents` is a list (one joint index) or a dict {bank document name: path}: one index per
+    document, as Amany's RAG works (one document at a time). Negatives are asked on every index.
     """
     cfg = ctx.plan.get("s12", {})
     bank = rag_eval.load_rag_bank(resolve(cfg["bank_file"], ctx.plan_dir))
     if cfg.get("max_questions"):
         bank = bank[:int(cfg["max_questions"])]
-    docs = [str(resolve(d, ctx.plan_dir)) for d in cfg["documents"]]
+    docs_cfg = cfg["documents"]
+    if isinstance(docs_cfg, dict):
+        groups = [(name, [str(resolve(p, ctx.plan_dir))],
+                   [q for q in bank if q.get("documento") == name or str(q["id"]).startswith("NEG")])
+                  for name, p in docs_cfg.items()]
+    else:
+        groups = [("all", [str(resolve(p, ctx.plan_dir)) for p in docs_cfg], bank)]
     k, thr = int(cfg.get("k", 3)), float(cfg.get("match_threshold", 0.8))
     langs = cfg.get("languages", ["es", "en"])
     n_predict = int(cfg.get("num_predict", 300))
     baseline = bool(cfg.get("no_rag_baseline", True))
-    system = json.loads(resolve(cfg.get("system_file", "prompts/reference_v1.json"), ctx.plan_dir)
-                        .read_text(encoding="utf-8"))["system"]
+    system = None
+    if cfg.get("use_system", True):
+        system = json.loads(resolve(cfg.get("system_file", "prompts/reference_v1.json"), ctx.plan_dir)
+                            .read_text(encoding="utf-8"))["system"]
 
-    retr = rag_eval.make_retriever(cfg.get("retriever", "bm25"), cfg.get("retriever_options"))
-    ctx.mon.set_phase("rag_index", "")
     t = time.perf_counter()
-    retr.index(docs)                          # once per run: in flight the index is pre-built
-    index_s = time.perf_counter() - t
-    log(f"S12: {len(bank)} questions x {len(langs)} languages, retriever={cfg.get('retriever', 'bm25')}, "
-        f"k={k}, index built in {index_s:.1f} s")
+    retr = rag_eval.make_retriever(cfg.get("retriever", "bm25"), cfg.get("retriever_options"))
+    init_s = time.perf_counter() - t
+    builder = getattr(retr, "build_prompt", None) or (
+        lambda question, chunks: rag_eval.build_prompt(question, chunks, cfg.get("template")))
+    log(f"S12: {sum(len(g[2]) for g in groups)} questions x {len(langs)} languages, "
+        f"retriever={cfg.get('retriever', 'bm25')} (loaded in {init_s:.1f} s), k={k}")
     ctx.ensure_loaded()
 
     def ask(prompt, variant, qid, warmup=False):
@@ -1042,54 +1055,59 @@ def s12_rag(ctx: Ctx):
                            warmup=warmup, kv="production", system=system, chat=True,
                            ignore_eos=False, keep_text=True, question=qid)
 
-    first = bank[0][f"pregunta_{langs[0]}"]
-    ask(rag_eval.build_prompt(first, retr.search(first, k), cfg.get("template")), "rag", "warmup",
-        warmup=True)
-
     out = (ctx.out / "s12_rag.jsonl").open("a", encoding="utf-8")
-    n = 0
-    for q in bank:
-        for lang in langs:
-            question = q.get(f"pregunta_{lang}") or ""
-            if not question:
-                continue
-            ctx.mon.set_phase("rag_search", "")
-            t = time.perf_counter()
-            chunks = retr.search(question, k)
-            t_ret = time.perf_counter() - t
-            met = rag_eval.retrieval_metrics(q.get("cita_evidencia", ""), chunks, thr)
-            conds = ["rag", "no_rag"] if baseline else ["rag"]
-            if baseline and n % 2:                      # alternate the order: no order effect
-                conds.reverse()
-            recs = {}
-            for c in conds:
-                prompt = rag_eval.build_prompt(question, chunks, cfg.get("template")) if c == "rag" \
-                    else question
-                recs[c] = ask(prompt, f"{c}:{lang}", q["id"])
-            n += 1
-            r, b = recs.get("rag", {}), recs.get("no_rag", {})
-            line = {"qid": q["id"], "lang": lang, "tipo": q.get("tipo"), "documento": q.get("documento"),
-                    "question": question, "expected": q.get("respuesta_esperada"),
-                    "evidence": q.get("cita_evidencia"), "t_retrieval_s": round(t_ret, 4), "k": k,
-                    "chunks": chunks, **met,
-                    "rag_req": r.get("id"), "no_rag_req": b.get("id"),
-                    "answer_rag": r.get("text"), "answer_no_rag": b.get("text"),
-                    "p_rag": r.get("p_actual"), "p_no_rag": b.get("p_actual"),
-                    "ttft_rag_s": r.get("ttft_s"), "ttft_no_rag_s": b.get("ttft_s"),
-                    "e2e_rag_s": r.get("e2e_s"), "e2e_no_rag_s": b.get("e2e_s")}
-            if q["id"].startswith("NEG"):
-                line["abstains_rag_regex"] = rag_eval.abstains(r.get("text", ""))
-            out.write(json.dumps(line, ensure_ascii=False) + "\n")
-            out.flush()
-            hit = "-" if not met.get("has_evidence") else ("hit" if met["hit"] else "MISS")
-            log(f"  {q['id']} {lang}: retrieval {t_ret * 1000:.0f} ms {hit} "
-                f"P {r.get('p_actual')} vs {b.get('p_actual')}")
+    index_info, n = [], 0
+    for gname, paths, qs in groups:
+        ctx.mon.set_phase("rag_index", gname)
+        t = time.perf_counter()
+        retr.index(paths)                     # once per document: in flight the index is pre-built
+        index_info.append({"group": gname, "documents": [Path(p).name for p in paths],
+                           "documents_sha": [file_sha(Path(p)) for p in paths],
+                           "index_s": round(time.perf_counter() - t, 2),
+                           "chunks": getattr(retr, "n_chunks", None) or len(getattr(retr, "chunks", []))})
+        log(f"S12 index '{gname}': {index_info[-1]['chunks']} chunks in {index_info[-1]['index_s']} s")
+        first = qs[0][f"pregunta_{langs[0]}"]
+        ask(builder(first, retr.search(first, k)), "rag", "warmup", warmup=True)
+        for q in qs:
+            for lang in langs:
+                question = q.get(f"pregunta_{lang}") or ""
+                if not question:
+                    continue
+                ctx.mon.set_phase("rag_search", "")
+                t = time.perf_counter()
+                chunks = retr.search(question, k)
+                t_ret = time.perf_counter() - t
+                met = rag_eval.retrieval_metrics(q.get("cita_evidencia", ""), chunks, thr)
+                conds = ["rag", "no_rag"] if baseline else ["rag"]
+                if baseline and n % 2:                  # alternate the order: no order effect
+                    conds.reverse()
+                recs = {}
+                for c in conds:
+                    prompt = builder(question, chunks) if c == "rag" else question
+                    recs[c] = ask(prompt, f"{c}:{lang}", q["id"])
+                n += 1
+                r, b = recs.get("rag", {}), recs.get("no_rag", {})
+                line = {"qid": q["id"], "lang": lang, "tipo": q.get("tipo"), "documento": q.get("documento"),
+                        "index": gname, "question": question, "expected": q.get("respuesta_esperada"),
+                        "evidence": q.get("cita_evidencia"), "t_retrieval_s": round(t_ret, 4), "k": k,
+                        "chunks": chunks, **met,
+                        "rag_req": r.get("id"), "no_rag_req": b.get("id"),
+                        "answer_rag": r.get("text"), "answer_no_rag": b.get("text"),
+                        "p_rag": r.get("p_actual"), "p_no_rag": b.get("p_actual"),
+                        "ttft_rag_s": r.get("ttft_s"), "ttft_no_rag_s": b.get("ttft_s"),
+                        "e2e_rag_s": r.get("e2e_s"), "e2e_no_rag_s": b.get("e2e_s")}
+                if q["id"].startswith("NEG"):
+                    line["abstains_rag_regex"] = rag_eval.abstains(r.get("text", ""))
+                out.write(json.dumps(line, ensure_ascii=False) + "\n")
+                out.flush()
+                hit = "-" if not met.get("has_evidence") else ("hit" if met["hit"] else "MISS")
+                log(f"  {q['id']} {lang}: retrieval {t_ret * 1000:.0f} ms {hit} "
+                    f"P {r.get('p_actual')} vs {b.get('p_actual')}")
     out.close()
     ctx.extras["s12"] = {"retriever": cfg.get("retriever", "bm25"), "k": k, "match_threshold": thr,
-                         "index_s": index_s, "documents": [Path(d).name for d in docs],
-                         "documents_sha": [file_sha(Path(d)) for d in docs],
+                         "retriever_init_s": round(init_s, 2), "indexes": index_info,
                          "bank_sha": file_sha(resolve(cfg["bank_file"], ctx.plan_dir)),
-                         "questions": len(bank), "languages": langs}
+                         "questions": len(bank), "languages": langs, "system_prompt": bool(system)}
 
 
 SUITES = {"S0_system": s0_system, "S1_idle": s1_idle, "S2_load": s2_load,
