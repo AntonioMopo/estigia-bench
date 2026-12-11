@@ -459,6 +459,44 @@ def _iqr(s, nd=2):
     return "—" if not s else f"{s['q1']:.{nd}f}–{s['q3']:.{nd}f}"
 
 
+def s12_summary(run_dir: Path):
+    """S12 (RAG, D27): retrieval quality and added latency, overall and by language / type."""
+    p = Path(run_dir) / "s12_rag.jsonl"
+    if not p.exists():
+        return None
+    rows = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    if not rows:
+        return None
+
+    def med(v):
+        v = [x for x in v if x is not None]
+        return st.median(v) if v else None
+
+    def block(rs):
+        ev = [r for r in rs if r.get("has_evidence")]
+        neg = [r for r in rs if str(r["qid"]).startswith("NEG")]
+        d_p = [r["p_rag"] - r["p_no_rag"] for r in rs if r.get("p_rag") and r.get("p_no_rag")]
+        d_t = [r["ttft_rag_s"] - r["ttft_no_rag_s"] for r in rs
+               if r.get("ttft_rag_s") is not None and r.get("ttft_no_rag_s") is not None]
+        return {"n": len(rs), "n_evidence": len(ev),
+                "hit_at_k_pct": 100 * sum(r["hit"] for r in ev) / len(ev) if ev else None,
+                "mrr": st.mean(r["rr"] for r in ev) if ev else None,
+                "evidence_recall": st.mean(r["evidence_recall"] for r in ev) if ev else None,
+                "retrieval_ms": 1000 * med([r.get("t_retrieval_s") for r in rs]) if rs else None,
+                "extra_prompt_tokens": med(d_p), "extra_ttft_s": med(d_t),
+                "ttft_rag_s": med([r.get("ttft_rag_s") for r in rs]),
+                "negatives": len(neg),
+                "neg_abstain_regex_pct": 100 * sum(bool(r.get("abstains_rag_regex")) for r in neg) / len(neg)
+                if neg else None}
+
+    out = {"k": rows[0].get("k"), "all": block(rows), "by_lang": {}, "by_type": {}, "by_doc": {},
+           "misses": [f"{r['qid']}:{r['lang']}" for r in rows if r.get("has_evidence") and not r["hit"]]}
+    for key, dst in (("lang", "by_lang"), ("tipo", "by_type"), ("documento", "by_doc")):
+        for v in sorted({str(r.get(key)) for r in rows}):
+            out[dst][v] = block([r for r in rows if str(r.get(key)) == v])
+    return out
+
+
 def markdown(summary) -> str:
     m, card, groups = summary["meta"], summary["card"], summary["groups"]
     show = (card.get("backend") or {}).get("show") or {}
@@ -585,6 +623,24 @@ def markdown(summary) -> str:
                      f"{_fmt(x['energy_per_answer_j'], 1)} |")
         L += ["", "Run S11 once per server mode (tools/ollama_parallel.sh 1 / 4) and compare both runs "
               "with tools/compare_s11.py."]
+    s12 = summary.get("s12")
+    if s12:
+        L += ["", f"## RAG (S12, k = {s12['k']})", "",
+              "| Group | Questions | hit@k | MRR | Evidence recall | Search (ms) | Extra prompt tokens | Extra TTFT (s) | Negatives that abstain* |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        rows = [("All", s12["all"])] + [(f"lang {k}", v) for k, v in s12["by_lang"].items()] + \
+               [(f"type {k}", v) for k, v in s12["by_type"].items()] + \
+               [(f"doc {k}", v) for k, v in s12["by_doc"].items()]
+        for name, x in rows:
+            L.append(f"| {name} | {x['n']} | {_fmt(x['hit_at_k_pct'], 0, ' %')} | {_fmt(x['mrr'], 2)} | "
+                     f"{_fmt(x['evidence_recall'], 2)} | {_fmt(x['retrieval_ms'], 0)} | "
+                     f"{_fmt(x['extra_prompt_tokens'], 0)} | {_fmt(x['extra_ttft_s'], 2)} | "
+                     f"{_fmt(x['neg_abstain_regex_pct'], 0, ' %')} |")
+        L += ["", "hit@k: the top-k chunks contain the whole evidence quote (matched by text, not by "
+              "chunk id, so it does not depend on how the document is split). Extra TTFT: same "
+              "question with and without the context, paired. *Quick text check; the reference for "
+              "answer quality is the offline judge (tools/eval_rag.py).",
+              "", "Misses: " + (", ".join(s12["misses"]) if s12["misses"] else "none")]
     s9 = [g for g in groups if g["suite"] == "S9_threads"]
     if s9:
         L += ["", "## Threads (S9): cost of the flight requirement", "",
@@ -637,6 +693,7 @@ def build(run_dir: Path) -> dict:
     soak = soak_summary(reqs, samples, extras)
     s10 = s10_summary(reqs, samples, extras)
     s11 = s11_summary(reqs, samples, extras)
+    s12 = s12_summary(run_dir)
     diag = diagnosis(groups, roof, soak, meta, reqs)
 
     warnings = []
@@ -686,7 +743,7 @@ def build(run_dir: Path) -> dict:
 
     summary = {"meta": meta, "card": card, "extras": extras, "groups": groups,
                "idle": idle, "load": load_summary(reqs), "roofline": roof,
-               "soak": soak, "s10": s10, "s11": s11, "diagnosis": diag, "warnings": warnings}
+               "soak": soak, "s10": s10, "s11": s11, "s12": s12, "diagnosis": diag, "warnings": warnings}
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str))
     (run_dir / "baseline_tables.md").write_text(markdown(summary), encoding="utf-8")
 

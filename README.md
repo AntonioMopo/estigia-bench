@@ -161,3 +161,23 @@ python tools/build_dashboard.py runs_demo/*/bundle.json   # re-embed them into d
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+
+## RAG (S12, v1.1)
+
+Measures Amany's RAG with the RAG question bank (`prompts/banco_rag_v1.csv`, 37 questions with
+the verbatim evidence quote). Separate plan, so the frozen v1.0 method does not change.
+
+```bash
+# 1. PDFs (not in git) and adapter
+mkdir -p rag_docs && cp <the two PDFs> rag_docs/
+cp tools/rag_adapter_template.py rag_adapter.py   # fill index() and search(); retriever: "rag_adapter:AmanyRAG"
+# 2. on the CM5 (~45-60 min)
+sudo python bench.py run --plan config_rag.yaml --model <model> --ambient-c <room °C>
+# 3. on a PC: answer quality with RAGAS and a judge model
+pip install ragas openai
+python tools/eval_rag.py runs/<id> --judge-model <big model> --base-url http://localhost:11434/v1
+```
+
+Retrieval (hit@k, MRR, evidence recall) and added latency go to `baseline_tables.md`; RAGAS
+scores to `s12_judge_summary.json`. See D27 in `docs/DECISIONES.md`.

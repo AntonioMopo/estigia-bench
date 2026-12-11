@@ -39,11 +39,12 @@ import psutil
 import yaml
 
 import modelcard
+import rag_eval
 import report
 from backends import make_backend
 from sysmon import SysMonitor, decode_throttled, read_temp, read_throttled
 
-BENCH_VERSION = "1.0.0"
+BENCH_VERSION = "1.1.0"
 SYNTH_VERSION = "counting-v1"   # synthetic prompt generator (numeric sequence)
 HERE = Path(__file__).resolve().parent
 
@@ -74,12 +75,17 @@ def resolve(path: str, plan_dir: Path) -> Path:
 def method_hash(plan: dict, plan_dir: Path) -> str:
     """Fingerprint of the METHOD (not of the model or the engine). If it changes, do not compare."""
     keys = ["method_version", "inference", "sampling", "power", "protocol", "suites",
-            "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]
+            "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"]
     m = {k: plan.get(k) for k in keys}
     pf = (plan.get("s7") or {}).get("prompt_file")
     m["prompt_file_sha"] = file_sha(resolve(pf, plan_dir)) if pf else None
     bf = (plan.get("s10") or {}).get("bank_file")
     m["bank_file_sha"] = file_sha(resolve(bf, plan_dir)) if bf else None
+    if plan.get("s12"):                       # v1.1: only when S12 is configured, so that
+        m["s12"] = plan["s12"]                # v1.0 hashes stay the same
+        s12 = plan["s12"]
+        m["rag_bank_sha"] = file_sha(resolve(s12["bank_file"], plan_dir)) if s12.get("bank_file") else None
+        m["rag_docs_sha"] = [file_sha(resolve(d, plan_dir)) for d in s12.get("documents", [])]
     m["synth"] = SYNTH_VERSION
     blob = json.dumps(m, sort_keys=True, ensure_ascii=False).encode()
     return hashlib.sha256(blob).hexdigest()[:12]
@@ -859,6 +865,7 @@ def s10_pass(ctx: Ctx):
                     seq[0] += 1
                     recs.append({
                         "suite": "S10_pass", "variant": profile, "kv": "pass", "rep": n,
+                        "concurrent": True,
                         "warmup": False, "question": q["id"], "topic": q["tema"], **res,
                         "user": user, "turn": turn, "history_msgs": len(history),
                         "t_arrival_s": round(t_arr - T0, 3), "t_end_s": round(t_end - T0, 3),
@@ -919,10 +926,177 @@ def s10_pass(ctx: Ctx):
                 log("  cooling down between passes (the CM5 is off outside passes)...")
                 _wait_idle(ctx, float(cfg.get("cooldown_between_passes_max_s", 600)))
 
+
+# --------------------------------------------------------------------------- #
+# S11 · Several users at the same time (method v1.0, decision D25)
+# --------------------------------------------------------------------------- #
+def s11_concurrency(ctx: Ctx):
+    """N users asking at the same time (closed loop: each user asks again as soon as it gets its
+    answer, so there are always N questions in progress) for `seconds_per_level`.
+
+    Per level it records what each USER lives (wait to the first word, speed of its answer) and
+    what the BOARD delivers in total (tokens/s adding everyone up, energy per answer).
+    Queue vs parallel is decided by OLLAMA_NUM_PARALLEL in the service (recorded in meta.json):
+    run S11 once per mode (tools/ollama_parallel.sh) and compare with tools/compare_s11.py.
+    """
+    cfg = ctx.plan.get("s11", {})
+    bank = load_bank(ctx)
+    system = bank.get("system") or json.loads(
+        resolve(cfg.get("system_file", "prompts/reference_v1.json"), ctx.plan_dir)
+        .read_text(encoding="utf-8"))["system"]
+    n_predict = int(cfg.get("num_predict", 300))
+    secs = float(cfg.get("seconds_per_level", 120))
+    seed = int(ctx.plan.get("inference", {}).get("seed", 42))
+    mode = (ctx.extras.get("server_env") or {}).get("OLLAMA_NUM_PARALLEL", "unknown")
+    ctx.ensure_loaded()
+    # Warm the system prompt once: in a pass it is already cached after the first question.
+    ctx.backend.generate(bank["preguntas"][0]["question_es"], 1, system=system, chat=True,
+                         cache=True, ignore_eos=False)
+    for n_users in cfg.get("users", [1, 2, 4]):
+        _wait_idle(ctx, float(cfg.get("cooldown_between_levels_max_s", 180)))
+        rng = random.Random(seed + int(n_users))
+        pool = list(bank["preguntas"])
+        rng.shuffle(pool)
+        lock = threading.Lock()
+        recs: list = []
+        ctx.mon.set_phase(f"s11:users{n_users}", "")
+        log(f"S11: {n_users} user(s) at the same time for {secs:.0f} s (server parallel = {mode})")
+        t_start = time.perf_counter()
+
+        def user(u):
+            k = 0
+            while time.perf_counter() - t_start < secs:
+                with lock:
+                    q = pool.pop() if pool else bank["preguntas"][rng.randrange(len(bank["preguntas"]))]
+                try:
+                    res = ctx.backend.generate(q["question_es"], n_predict, system=system, chat=True,
+                                               cache=True, ignore_eos=False)
+                    err = None
+                except Exception as e:  # noqa: BLE001
+                    res, err = {}, str(e)
+                res.pop("text", None)
+                with lock:
+                    recs.append({"suite": "S11_concurrency", "variant": f"users{n_users}",
+                                 "kv": "warm", "rep": k, "warmup": False, "user": u,
+                                 "question": q["id"], "topic": q["tema"], "server_parallel": mode,
+                                 "concurrent": True, **res, "error": err,
+                                 "flags": [] if err is None else ["error"]})
+                k += 1
+
+        ths = [threading.Thread(target=user, args=(u,), daemon=True) for u in range(int(n_users))]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        t_end = time.perf_counter()
+        ctx.mon.set_phase("gap", "")
+        # Keep sampling a moment so the level's energy can be integrated up to t_end.
+        time.sleep(2 * float(ctx.plan.get("sampling", {}).get("interval_s", 0.5)))
+        for r in recs:
+            ctx.n += 1
+            r["id"] = f"S11-{ctx.n:05d}"
+            ctx.results.write(json.dumps(r, ensure_ascii=False) + "\n")
+        ctx.results.flush()
+        ok = [r for r in recs if not r["error"]]
+        toks = sum(r.get("n_actual") or 0 for r in ok)
+        ctx.extras.setdefault("s11_levels", []).append({
+            "users": int(n_users), "server_parallel": mode, "t_start": t_start, "t_end": t_end,
+            "answers": len(ok), "errors": len(recs) - len(ok), "tokens": toks,
+            "aggregate_tps": toks / (t_end - t_start) if t_end > t_start else None})
+        log(f"  {len(ok)} answers · {toks / (t_end - t_start):.2f} tok/s in total")
+
+
+def s12_rag(ctx: Ctx):
+    """RAG (v1.1, decision D27). For each question of the RAG bank and each language:
+
+    1. retrieval: time of the search and whether the top-k chunks contain the evidence quote
+       (hit@k, rank -> MRR, evidence recall). Independent of chunking: matched by quote text.
+    2. the same question WITH the retrieved context and WITHOUT it (paired, order alternated):
+       the difference in prompt tokens and TTFT is the latency the RAG adds.
+    3. answers, context and expected answer go to s12_rag.jsonl for the offline judge
+       (tools/eval_rag.py, RAGAS: faithfulness and correctness; abstention on negatives).
+    """
+    cfg = ctx.plan.get("s12", {})
+    bank = rag_eval.load_rag_bank(resolve(cfg["bank_file"], ctx.plan_dir))
+    if cfg.get("max_questions"):
+        bank = bank[:int(cfg["max_questions"])]
+    docs = [str(resolve(d, ctx.plan_dir)) for d in cfg["documents"]]
+    k, thr = int(cfg.get("k", 3)), float(cfg.get("match_threshold", 0.8))
+    langs = cfg.get("languages", ["es", "en"])
+    n_predict = int(cfg.get("num_predict", 300))
+    baseline = bool(cfg.get("no_rag_baseline", True))
+    system = json.loads(resolve(cfg.get("system_file", "prompts/reference_v1.json"), ctx.plan_dir)
+                        .read_text(encoding="utf-8"))["system"]
+
+    retr = rag_eval.make_retriever(cfg.get("retriever", "bm25"), cfg.get("retriever_options"))
+    ctx.mon.set_phase("rag_index", "")
+    t = time.perf_counter()
+    retr.index(docs)                          # once per run: in flight the index is pre-built
+    index_s = time.perf_counter() - t
+    log(f"S12: {len(bank)} questions x {len(langs)} languages, retriever={cfg.get('retriever', 'bm25')}, "
+        f"k={k}, index built in {index_s:.1f} s")
+    ctx.ensure_loaded()
+
+    def ask(prompt, variant, qid, warmup=False):
+        return ctx.measure("S12_rag", variant, prompt, n_predict, rep=0 if warmup else 1,
+                           warmup=warmup, kv="production", system=system, chat=True,
+                           ignore_eos=False, keep_text=True, question=qid)
+
+    first = bank[0][f"pregunta_{langs[0]}"]
+    ask(rag_eval.build_prompt(first, retr.search(first, k), cfg.get("template")), "rag", "warmup",
+        warmup=True)
+
+    out = (ctx.out / "s12_rag.jsonl").open("a", encoding="utf-8")
+    n = 0
+    for q in bank:
+        for lang in langs:
+            question = q.get(f"pregunta_{lang}") or ""
+            if not question:
+                continue
+            ctx.mon.set_phase("rag_search", "")
+            t = time.perf_counter()
+            chunks = retr.search(question, k)
+            t_ret = time.perf_counter() - t
+            met = rag_eval.retrieval_metrics(q.get("cita_evidencia", ""), chunks, thr)
+            conds = ["rag", "no_rag"] if baseline else ["rag"]
+            if baseline and n % 2:                      # alternate the order: no order effect
+                conds.reverse()
+            recs = {}
+            for c in conds:
+                prompt = rag_eval.build_prompt(question, chunks, cfg.get("template")) if c == "rag" \
+                    else question
+                recs[c] = ask(prompt, f"{c}:{lang}", q["id"])
+            n += 1
+            r, b = recs.get("rag", {}), recs.get("no_rag", {})
+            line = {"qid": q["id"], "lang": lang, "tipo": q.get("tipo"), "documento": q.get("documento"),
+                    "question": question, "expected": q.get("respuesta_esperada"),
+                    "evidence": q.get("cita_evidencia"), "t_retrieval_s": round(t_ret, 4), "k": k,
+                    "chunks": chunks, **met,
+                    "rag_req": r.get("id"), "no_rag_req": b.get("id"),
+                    "answer_rag": r.get("text"), "answer_no_rag": b.get("text"),
+                    "p_rag": r.get("p_actual"), "p_no_rag": b.get("p_actual"),
+                    "ttft_rag_s": r.get("ttft_s"), "ttft_no_rag_s": b.get("ttft_s"),
+                    "e2e_rag_s": r.get("e2e_s"), "e2e_no_rag_s": b.get("e2e_s")}
+            if q["id"].startswith("NEG"):
+                line["abstains_rag_regex"] = rag_eval.abstains(r.get("text", ""))
+            out.write(json.dumps(line, ensure_ascii=False) + "\n")
+            out.flush()
+            hit = "-" if not met.get("has_evidence") else ("hit" if met["hit"] else "MISS")
+            log(f"  {q['id']} {lang}: retrieval {t_ret * 1000:.0f} ms {hit} "
+                f"P {r.get('p_actual')} vs {b.get('p_actual')}")
+    out.close()
+    ctx.extras["s12"] = {"retriever": cfg.get("retriever", "bm25"), "k": k, "match_threshold": thr,
+                         "index_s": index_s, "documents": [Path(d).name for d in docs],
+                         "documents_sha": [file_sha(Path(d)) for d in docs],
+                         "bank_sha": file_sha(resolve(cfg["bank_file"], ctx.plan_dir)),
+                         "questions": len(bank), "languages": langs}
+
+
 SUITES = {"S0_system": s0_system, "S1_idle": s1_idle, "S2_load": s2_load,
           "S3_prefill": s3_prefill, "S4_generation": s4_generation, "S5_matrix": s5_matrix,
           "S6_kv_cache": s6_kv_cache, "S7_scenario": s7_scenario,
-          "S8_soak": s8_soak, "S9_threads": s9_threads, "S10_pass": s10_pass}
+          "S8_soak": s8_soak, "S9_threads": s9_threads, "S10_pass": s10_pass,
+          "S11_concurrency": s11_concurrency, "S12_rag": s12_rag}
 
 
 # --------------------------------------------------------------------------- #
@@ -1029,6 +1203,7 @@ def cmd_run(args):
     mon.start()
     ctx = Ctx(plan, backend, mon, out, plan_path.parent)
     ctx.extras["model_path"] = card.get("model_path")
+    ctx.extras["server_env"] = meta.get("server_env") or {}
     ctx.idle_temp = idle_temp_median(10)   # S1 refines it if it is in the plan
     status = "complete"
     try:

@@ -1,0 +1,64 @@
+# estigia-bench v1.1 · RAG plan (S12, decision D27). Separate from config.yaml so that the
+# frozen v1.0 method does not change. Runs S0 and S1 (state of the board) and then S12.
+#   retriever: bm25 = fixed reference retriever; Amany's RAG = "rag_adapter:AmanyRAG"
+#              (copy tools/rag_adapter_template.py to rag_adapter.py and fill it in).
+#   documents: the PDFs are NOT in git (too big): copy them to rag_docs/.
+#   ~37 questions x 2 languages x (with + without RAG) = ~150 answers: about 45-60 min on the CM5.
+backend:
+  type: ollama
+  url: http://127.0.0.1:11434
+  model: null
+inference:
+  num_ctx: 4096
+  num_thread: 3
+  temperature: 0
+  seed: 42
+  keep_alive: 30m
+sampling:
+  interval_s: 0.5
+  throttle_every_s: 2.0
+power:
+  source: pmic
+  hwmon_path: null
+  calib_a: 1.0
+  calib_b: 0.0
+protocol:
+  warmup: 1
+  reps: 5
+  cooldown_delta_c: 2.0
+  cooldown_max_s: 60
+  min_gap_s: 1.0
+method_version: v1.1-rag
+suites:
+- S0_system
+- S1_idle
+- S12_rag
+s0:
+  membw_mb: 256
+  membw_procs:
+  - 3
+  - 4
+  membw_flight_procs: 3
+  membw_ref_gbps: 12.84
+  membw_tolerance_pct: 5
+  storage_read: true
+  storage_reps: 3
+s1:
+  seconds_per_state: 120
+s12:
+  bank_file: prompts/banco_rag_v1.csv
+  documents:
+  - rag_docs/Design_Book_of_Estigia (25_02_2026).pdf
+  - rag_docs/FYS_oct2022.pdf
+  retriever: bm25
+  retriever_options:
+    chunk_chars: 1000
+    overlap: 200
+  k: 3
+  match_threshold: 0.8
+  languages:
+  - es
+  - en
+  num_predict: 300
+  no_rag_baseline: true
+  system_file: prompts/reference_v1.json

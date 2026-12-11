@@ -32,3 +32,11 @@ Se marca cada una al hacerla y, si cambia algo, se apunta la decisión en DECISI
 ## Después del primer run
 - [ ] Estimar con un modelo mixto cuánta variación viene de las repeticiones y cuánta de las preguntas,
       para confirmar las 3 repeticiones (D15).
+
+## S12 · RAG (v1.1)
+- Enchufar el RAG de Amany: copiar `tools/rag_adapter_template.py` a `rag_adapter.py`, rellenar `index` y `search`, y poner `retriever: "rag_adapter:AmanyRAG"` en `config_rag.yaml`.
+- Copiar los PDF a `rag_docs/` (no van en git) y confirmar con Amany qué versión de la FYS lleva Estigia.
+- Primera ejecución en la CM5: `sudo python bench.py run --plan config_rag.yaml --model <modelo> --ambient-c <T>` (unos 45–60 min).
+- Elegir el modelo juez para RAGAS (en un PC, mucho mayor que el de Estigia, siempre el mismo) y pasar `tools/eval_rag.py`.
+- Revisión manual de las 15 respuestas de `s12_manual_review.csv` para evaluar RAGAS.
+- Ver si el k y el tamaño de fragmento de Amany caben en el contexto (cada fragmento suma unos 230 tokens de prompt).
