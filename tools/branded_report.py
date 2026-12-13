@@ -734,12 +734,15 @@ def doc_version_section(df, DOC):
              + "".join(rows) + "</table>")
     bg = b[b.qid.isin(gone)]
     H.append(f"<div class='callout'><b>Reading.</b> The code ran unchanged on the new PDF, so the pipeline is document-independent. "
-             f"The numbers moved because the content moved: evidence found {100 * a.hit.mean():.0f} % → {100 * b.hit.mean():.0f} %, which the "
-             f"quote check predicts. On the {len(gone)} questions whose answer disappeared, gemma said it does not know in "
-             f"<b>{100 * bg.abstains_rag.mean():.0f} %</b> of the requests (questions with no answer: "
-             f"{100 * na.abstains_rag.mean():.0f} % in 2024 vs {100 * nb.abstains_rag.mean():.0f} % in 2022). "
-             "Lesson: a question bank belongs to one version of a document; when the document changes, the bank must be re-checked, and "
-             "the quote check does it automatically.</div>")
+             f"The numbers moved because the content moved: evidence found {100 * a.hit.mean():.0f} % → {100 * b.hit.mean():.0f} %, exactly "
+             f"what the quote check predicted (only {', '.join(still) or 'none'} still has its quote). On the {len(gone)} questions whose 2022 answer "
+             f"is gone, gemma said it does not know in only <b>{100 * bg.abstains_rag.mean():.0f} %</b> of the requests "
+             f"(es {100 * bg[bg.lang == 'es'].abstains_rag.mean():.0f} %, en {100 * bg[bg.lang == 'en'].abstains_rag.mean():.0f} %). "
+             "In the rest it answered from the 2024 text, which describes a newer design: some answers fit that design, others are wrong, "
+             "and grading them needs expected answers written for the 2024 version. Questions with no answer in any document: says it does "
+             f"not know {100 * na.abstains_rag.mean():.0f} % in 2024 vs {100 * nb.abstains_rag.mean():.0f} % in 2022.</div>")
+    H.append("<p><b>Lesson.</b> A question bank belongs to one version of a document. When the document changes, the bank must be "
+             "re-checked against the new PDF before a run; the quote check does it automatically and tells which questions to rewrite.</p>")
     return "".join(H)
 
 
