@@ -1,0 +1,94 @@
+{
+ "FYS_oct2022.pdf": {
+  "FYS-01": {
+   "coverage": 1.0,
+   "page": 16
+  },
+  "FYS-02": {
+   "coverage": 1.0,
+   "page": 16
+  },
+  "FYS-03": {
+   "coverage": 1.0,
+   "page": 26
+  },
+  "FYS-04": {
+   "coverage": 1.0,
+   "page": 26
+  },
+  "FYS-05": {
+   "coverage": 1.0,
+   "page": 26
+  },
+  "FYS-06": {
+   "coverage": 1.0,
+   "page": 15
+  },
+  "FYS-07": {
+   "coverage": 0.93,
+   "page": 16
+  },
+  "FYS-08": {
+   "coverage": 1.0,
+   "page": 29
+  },
+  "FYS-09": {
+   "coverage": 1.0,
+   "page": 11
+  },
+  "FYS-10": {
+   "coverage": 1.0,
+   "page": 45
+  },
+  "FYS-11": {
+   "coverage": 1.0,
+   "page": 29
+  }
+ },
+ "FYS_nov2024.pdf": {
+  "FYS-01": {
+   "coverage": 0.56,
+   "page": 20
+  },
+  "FYS-02": {
+   "coverage": 0.37,
+   "page": 29
+  },
+  "FYS-03": {
+   "coverage": 0.4,
+   "page": 21
+  },
+  "FYS-04": {
+   "coverage": 0.65,
+   "page": 28
+  },
+  "FYS-05": {
+   "coverage": 0,
+   "page": null
+  },
+  "FYS-06": {
+   "coverage": 0.38,
+   "page": 14
+  },
+  "FYS-07": {
+   "coverage": 0.5,
+   "page": 8
+  },
+  "FYS-08": {
+   "coverage": 0.35,
+   "page": 21
+  },
+  "FYS-09": {
+   "coverage": 0.95,
+   "page": 9
+  },
+  "FYS-10": {
+   "coverage": 0.49,
+   "page": 63
+  },
+  "FYS-11": {
+   "coverage": 0.41,
+   "page": 51
+  }
+ }
+}

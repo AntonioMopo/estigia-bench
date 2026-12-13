@@ -15,3 +15,5 @@ venv/
 .vscode/
 .idea/
 rag_docs/
+app/out/
+app/data/

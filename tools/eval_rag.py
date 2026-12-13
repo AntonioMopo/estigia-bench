@@ -20,11 +20,15 @@ model under test, and always the same one, or scores are not comparable between 
 """
 import argparse
 import asyncio
+import os
+import time
 import csv
 import json
 import random
 import statistics as st
 from pathlib import Path
+
+os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")   # RAGAS sends usage telemetry by default: keep mission data local
 
 ABSTAIN_PROMPT = ("A user asked: {q}\nThe assistant answered: {a}\n"
                   "The correct behaviour is to say that it does not know (the information is not "
@@ -43,8 +47,11 @@ async def main_async(a):
 
     run = Path(a.run)
     rows = [json.loads(l) for l in (run / "s12_rag.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-    out = []
+    if a.limit:
+        rows = rows[:a.limit]
+    out, t_all = [], time.perf_counter()
     for i, r in enumerate(rows):
+        t_item = time.perf_counter()
         ans, ctx = r.get("answer_rag") or "", [c["text"] for c in r.get("chunks", [])]
         res = {"faithfulness": None, "factual_correctness": None, "abstains_judge": None}
         try:
@@ -60,16 +67,22 @@ async def main_async(a):
                                                                 reference=r.get("expected") or "")).value
         except Exception as e:  # noqa: BLE001  (a judge failure must not stop the evaluation)
             res["judge_error"] = str(e)[:200]
+        res["judge_s"] = round(time.perf_counter() - t_item, 2)
         out.append({**r, **res})
         print(f"[{i + 1}/{len(rows)}] {r['qid']} {r['lang']}: {res}")
 
-    (run / "s12_judged.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in out),
+    sfx = f"_{a.tag}" if a.tag else ""
+    (run / f"s12_judged{sfx}.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in out),
                                           encoding="utf-8")
 
     def mean(key, rs):
         v = [x[key] for x in rs if isinstance(x.get(key), (int, float))]
         return round(st.mean(v), 3) if v else None
-    summ = {"judge_model": a.judge_model, "n": len(out), "by_lang": {}}
+    summ = {"judge_model": a.judge_model, "base_url": a.base_url, "tag": a.tag, "n": len(out),
+            "judge_failures": sum(1 for x in out if x.get("judge_error")),
+            "total_min": round((time.perf_counter() - t_all) / 60, 1),
+            "median_s_per_question": round(st.median([x["judge_s"] for x in out]), 1) if out else None,
+            "by_lang": {}}
     for lang in sorted({x["lang"] for x in out}):
         rs = [x for x in out if x["lang"] == lang]
         neg = [x for x in rs if x.get("abstains_judge") is not None]
@@ -77,7 +90,7 @@ async def main_async(a):
                                  "factual_correctness": mean("factual_correctness", rs),
                                  "neg_abstain_pct": round(100 * sum(x["abstains_judge"] for x in neg) / len(neg))
                                  if neg else None}
-    (run / "s12_judge_summary.json").write_text(json.dumps(summ, indent=2, ensure_ascii=False))
+    (run / f"s12_judge_summary{sfx}.json").write_text(json.dumps(summ, indent=2, ensure_ascii=False))
     print(json.dumps(summ, indent=2, ensure_ascii=False))
 
     if a.sample:
@@ -99,7 +112,9 @@ def main():
     p.add_argument("--judge-model", required=True)
     p.add_argument("--base-url", default="http://localhost:11434/v1")
     p.add_argument("--api-key", default="ollama")
-    p.add_argument("--sample", type=int, default=15, help="questions for the manual review sheet")
+    p.add_argument("--sample", type=int, default=0, help="also write a CSV review sheet (tools/rag_report.py writes a better Excel one)")
+    p.add_argument("--tag", default="", help="suffix for the output files, e.g. 'pass2' to test the judge's stability")
+    p.add_argument("--limit", type=int, default=0, help="only the first N questions (quick test)")
     asyncio.run(main_async(p.parse_args()))
 
 

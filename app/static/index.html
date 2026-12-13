@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Estigia Lab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" type="image/png" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#08111f">
+<meta name="apple-mobile-web-app-title" content="Estigia Lab">
+<script src="/static/chart.umd.min.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="pgrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F8B133"/><stop offset=".35" stop-color="#F39200"/><stop offset=".75" stop-color="#EC6B22"/><stop offset="1" stop-color="#E3342F"/></linearGradient><symbol id="pl-logo" viewBox="0 0 594 111.12"><path d="M78.69,0c-8.05,13.61-15.61,27.53-23.71,41.11-.89,1.48-1.69,3.05-2.8,4.39H0L26.15,0h52.54Z"/><path d="M444.97,6.3c44.89-3.13,73.16,47.35,45.25,83.01-25.66,32.78-77.82,23.34-90.18-16.26-9.7-31.1,12.28-64.47,44.93-66.74ZM447.85,26.17c-24.85,1.29-38.54,29.55-23.9,49.82,14.43,19.98,45.64,15.94,54.66-6.9,8.37-21.17-8.02-44.1-30.76-42.92Z"/><polygon points="573.85 63.46 573.85 5.99 593.64 5.99 594 6.35 594 111.12 592.97 111.07 534.02 51.97 534.02 109.44 513.87 109.44 513.87 4.31 514.9 4.36 573.85 63.46"/><path d="M260.06,5.99v65.98c0,1.87,1.56,5.85,2.51,7.55,7.08,12.64,24.81,12.11,31.59-.56.65-1.21,2.12-5.03,2.12-6.27V6.35l.36-.36h19.67l.37.83c-.73,21.06.93,42.73,0,63.73-2.25,50.97-72.37,51.68-76.79,2.39V5.99h20.16Z"/><polygon points="395.84 5.99 395.84 26.58 371.73 26.58 371.37 26.94 371.37 109.21 351.46 109.21 351.46 26.94 351.1 26.58 326.75 26.58 326.75 6.35 327.11 5.99 395.84 5.99"/><polygon points="189.76 5.99 189.76 88.37 229.59 88.37 229.59 109.21 169.61 109.21 169.61 5.99 189.76 5.99"/><path d="M105.32,79.99v29.7h-19.67v-5.87l22.91-41.31c.18-.25.44-.22.71-.25,5.61-.68,10.44.64,16.39-1.12,16.26-4.82,17.23-31.02.78-36.11-6.66-2.06-14-.56-20.88-1.19l-10.79-17.84c19.47.52,45.55-3.75,58.63,14.39,9.03,12.54,7.7,35.25-2.37,46.92-11.68,13.52-29.19,13.08-45.7,12.69Z"/><polygon points="53.02 47.42 78.93 92.92 26.75 92.92 25.72 91.56 .24 47.42 53.02 47.42"/><polygon points="80.6 91.48 54.23 46.1 80.6 .72 106.67 46.1 80.6 91.48"/></symbol><symbol id="pl-mark" viewBox="-2 -4 174 119"><path d="M78.69,0c-8.05,13.61-15.61,27.53-23.71,41.11-.89,1.48-1.69,3.05-2.8,4.39H0L26.15,0h52.54Z"/><path d="M105.32,79.99v29.7h-19.67v-5.87l22.91-41.31c.18-.25.44-.22.71-.25,5.61-.68,10.44.64,16.39-1.12,16.26-4.82,17.23-31.02.78-36.11-6.66-2.06-14-.56-20.88-1.19l-10.79-17.84c19.47.52,45.55-3.75,58.63,14.39,9.03,12.54,7.7,35.25-2.37,46.92-11.68,13.52-29.19,13.08-45.7,12.69Z"/><polygon points="53.02 47.42 78.93 92.92 26.75 92.92 25.72 91.56 .24 47.42 53.02 47.42"/><polygon points="80.6 91.48 54.23 46.1 80.6 .72 106.67 46.1 80.6 91.48"/></symbol></defs></svg>
+<div class="layout">
+<nav>
+  <div class="brand"><svg class="mark" viewBox="-2 -4 174 119" role="img" aria-label="Pluton"><use href="#pl-mark"/></svg><div>Estigia Lab<small>estigia-bench on the CM5</small></div></div>
+  <a data-tab="board" class="on">🛰️ Board</a>
+  <a data-tab="bench">▶️ Benchmarks</a>
+  <a data-tab="live">📈 Live</a>
+  <a data-tab="results">📊 Results</a>
+  <a data-tab="history">🗂️ History</a>
+  <a data-tab="rag">📚 RAG</a>
+  <a data-tab="judge">⚖️ Judge <span class="soon">soon</span></a>
+  <a data-tab="settings">⚙️ Settings</a>
+  <div class="navfoot"><svg class="lg" viewBox="0 0 594 111.12" role="img" aria-label="Pluton UPV"><use href="#pl-logo"/></svg><span>Mission ESTIGIA · 2U CubeSat</span></div>
+  <div class="conn" id="conn">Connecting…</div>
+</nav>
+<main>
+  <header class="brandbar">
+    <div class="mission"><span class="dot"></span>ESTIGIA <b>·</b> on-board AI benchmark lab</div>
+    <div class="logo"><svg class="lg" viewBox="0 0 594 111.12" role="img" aria-label="Pluton UPV"><use href="#pl-logo"/></svg><span>AI PAYLOAD DEPARTMENT</span></div>
+  </header>
+  <div id="measBanner" class="banner meas hidden">⏳ <div><b>A benchmark is running.</b> The app only reads the temperature and the log once a minute, and heavy actions are blocked so the measurement stays clean.</div></div>
+  <div id="offBanner" class="banner off hidden">⚠️ <div><b>Cannot reach the board.</b> Check the network cable, Internet Sharing on the Mac and that the CM5 is powered. <span id="offErr" class="small"></span></div></div>
+
+  <!-- BOARD -->
+  <section id="tab-board">
+    <h1>Board</h1><p class="sub">State of the CM5, files and a command line.</p>
+    <div class="grid" id="boardCards"></div>
+    <h2>Models installed (Ollama)</h2><div id="models" class="muted">…</div>
+    <h2>Runs on the board</h2>
+    <p class="help">Copy a finished run to the Mac to see it in Results. Folder on the Mac: <span class="mono" id="localRunsPath"></span></p>
+    <div id="remoteRuns" class="muted">…</div>
+    <h2>Send a document to the board</h2>
+    <div class="card"><div class="row"><input type="file" id="upFile"><input id="upDest" size="40" class="mono"><button id="upBtn">Upload</button></div>
+      <div class="help">Default destination is the folder of the RAG documents. Blocked while measuring.</div><div id="upOut" class="small"></div></div>
+    <h2>Command line</h2>
+    <div class="card">
+      <div class="row"><input id="cmd" class="mono" style="flex:1" placeholder="e.g.  ollama ps   ·   ls runs   ·   vcgencmd measure_clock arm">
+        <label class="small"><input type="checkbox" id="force"> run anyway while measuring (light commands only)</label><button class="primary" id="cmdBtn">Run</button></div>
+      <div class="help">Runs one command on the CM5 and shows the output (not interactive; for long jobs use Benchmarks).</div>
+      <pre id="cmdOut" class="hidden"></pre>
+    </div>
+  </section>
+
+  <!-- BENCHMARKS -->
+  <section id="tab-bench" class="hidden">
+    <h1>Benchmarks</h1><p class="sub">What the board is doing and what comes next, and a builder for new queues. Runs go one after the other, unattended.</p>
+    <h2>Queue on the board now</h2>
+    <div id="bq" class="muted">Reading the board…</div>
+    <h2>Plan a new queue</h2>
+    <div class="card">
+      <div class="row">
+        <label>Model<br><select id="qModel"></select></label>
+        <label>What to measure<br><select id="qPlan">
+          <option value="full">Full benchmark v1.0 (3–6 h)</option>
+          <option value="rag">RAG (S12, ~3.5 h)</option>
+          <option value="chat">Chat parts only: pass + users (S10, S11, ~1 h)</option>
+          <option value="quick">Quick check (~10 min)</option></select></label>
+        <label>Thinking (Qwen)<br><select id="qThink"><option value="">model default</option><option value="off">off</option><option value="on">on</option></select></label>
+        <label>Room °C<br><input id="qAmb" type="number" value="20" style="width:80px"></label>
+        <label style="flex:1">Note (cooling, place…)<br><input id="qNote" style="width:100%" value="no fan, no heatsink"></label>
+        <button id="qAdd">Add to queue</button>
+      </div>
+    </div>
+    <h3 style="margin:16px 0 6px">New queue</h3><div id="qList" class="muted">Empty.</div>
+    <h2>Launch on the board</h2>
+    <div class="card">
+      <div class="row">
+        <label style="flex:1">Which queue<br><select id="lSrc" style="width:100%"></select></label>
+        <button id="lCheck">Check</button>
+      </div>
+      <div id="lPre" class="muted small" style="margin-top:10px">Pick a queue and press <b>Check</b>: the app looks at the board and tells you what it will copy and how long it takes.</div>
+      <div id="lGo" class="row hidden" style="margin-top:12px">
+        <label id="lPwBox">Board password (for sudo · not saved)<br><input id="lPw" type="password" autocomplete="off" style="width:240px"></label>
+        <button id="lLaunch" class="primary">🚀 Launch queue</button>
+      </div>
+      <div id="lMsg" style="margin-top:10px"></div>
+      <details style="margin-top:14px"><summary class="small muted">Manual way (copy into the board's terminal)</summary>
+        <pre id="qScript">Add runs to the queue first.</pre><button id="qCopy">Copy</button></details>
+    </div>
+  </section>
+
+  <!-- LIVE -->
+  <section id="tab-live" class="hidden">
+    <h1>Live</h1><p class="sub">What the board is doing now and when it will finish. Refreshes by itself.</p>
+    <div id="liveNone" class="card hidden">Nothing is running right now.</div>
+    <div id="liveBox" class="hidden">
+      <div class="grid">
+        <div class="card"><div class="t">Now measuring</div><div class="v" style="font-size:22px" id="lvModel"></div><div class="m" id="lvStage"></div></div>
+        <div class="card"><div class="t">Current part</div><div class="v" style="font-size:22px" id="lvSuite"></div><div class="m" id="lvSuiteTime"></div></div>
+        <div class="card"><div class="t">This run ends</div><div class="v" id="lvEta"></div><div class="m" id="lvEtaClock"></div></div>
+        <div class="card"><div class="t">Whole queue ends</div><div class="v" id="lvEtaAll"></div><div class="m" id="lvEtaAllClock"></div></div>
+      </div>
+      <h2>Progress of this run</h2><div class="progress"><div id="lvBar" style="width:0"></div></div><div class="chips" id="lvChips"></div>
+      <p class="help">Times are estimates: they start from typical durations and learn from the runs the app has watched.</p>
+      <div class="two"><div id="lpTemp"><h2>Temperature</h2><canvas id="tempChart" height="200"></canvas><p class="help" id="tempHelp">Above ~80 °C the CM5 slows itself down (throttling).</p></div>
+        <div id="lpQueue"><h2>Next in the queue</h2><div id="lvQueue" class="muted">—</div></div></div>
+      <div id="lpLast"><h2>Last measurement</h2><pre id="lvLast" class="mono"></pre></div>
+      <details id="lpLog"><summary class="small muted">Show the log</summary><pre id="lvLog"></pre></details>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="tab-results" class="hidden">
+    <h1>Results</h1><p class="sub">Finished runs copied to the Mac. Open one, or tick several to compare them.</p>
+    <div class="row" style="margin-bottom:10px"><button class="primary" id="cmpBtn">Compare ticked</button><button id="dashBtn">Open Pedro's dashboard with the ticked runs</button><button id="expBtn">⬇ Export comparison report (PDF + Excel)</button><span class="spacer"></span><button id="resReload">Reload</button></div>
+    <div id="expOut" class="small"></div>
+    <div id="localRuns" class="muted">…</div>
+    <div id="runView"></div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" class="hidden">
+    <div class="crumbs" id="hCrumbs"></div>
+    <div id="hBody" class="muted">…</div>
+  </section>
+
+  <!-- RAG -->
+  <section id="tab-rag" class="hidden">
+    <h1>RAG</h1><p class="sub">Does the search find the right passage, in which language, and how much time it adds.</p>
+    <div id="ragBox" class="muted">…</div>
+  </section>
+
+  <!-- JUDGE -->
+  <section id="tab-judge" class="hidden">
+    <h1>Judge <span class="badge info">coming soon</span></h1>
+    <p class="sub">Answer quality with RAGAS: is each answer faithful to the document and correct?</p>
+    <div class="card">
+      <p><b>What it will do.</b> A large model on the Mac (the "judge") grades every RAG answer: how many of its claims are backed by the retrieved text (<i>faithfulness</i>) and whether it matches the expected answer (<i>correctness</i>). On the trick questions it checks that the model says it does not know.</p>
+      <p><b>Plan.</b> 1) Judge model on the new Mac (32B). 2) Grade the RAG runs with <span class="mono">tools/eval_rag.py</span>. 3) A person reviews 15 answers to check the judge itself. 4) Scores appear here, next to the retrieval results.</p>
+    </div>
+  </section>
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="hidden">
+    <h1>Settings</h1><p class="sub">How the app looks, what it shows and how it talks to the board. Look and layout are saved in this browser; connection and report settings are saved for the app (<span class="mono">config.json</span>).</p>
+    <div class="set">
+      <div class="card"><h3>🎨 Appearance</h3><p class="help">Theme, colour and size of everything.</p>
+        <div class="themes" id="sTheme"></div>
+        <div class="opt"><span>Accent colour<small>Buttons, bars and highlights.</small></span><div class="row" id="sAccent"></div></div>
+        <div class="opt"><span>Text size<small>Zooms the whole app.</small></span><div class="seg" id="sZoom"></div></div>
+        <div class="opt"><span>Density<small>Compact fits more on the screen.</small></span><div class="seg" id="sDensity"></div></div>
+        <div class="opt"><span>Explanations under the numbers<small>The one-line "what this means" in every card.</small></span><input type="checkbox" id="sMeanings"></div>
+        <div class="opt"><span>Estigia patch in the background<small>Faint mission patch behind the content.</small></span><input type="checkbox" id="sPatch"></div>
+        <div class="opt"><span>24-hour clock</span><input type="checkbox" id="sClock"></div>
+        <div class="opt"><span>Open the app on</span><select id="sStart"></select></div>
+      </div>
+      <div class="card"><h3>👁️ What to show</h3><p class="help">Untick what you do not need; nothing is deleted, only hidden.</p>
+        <div class="sub2">Board cards</div><div class="checks" id="sBoardCards"></div>
+        <div class="sub2">Result cards (one run)</div><div class="checks" id="sResCards"></div>
+        <div class="sub2">Rows in Compare</div><div class="checks" id="sCmpRows"></div>
+        <div class="sub2">Live panels</div><div class="checks" id="sLive"></div>
+      </div>
+      <div class="card"><h3>🔔 Alerts and refresh</h3><p class="help">Temperature levels, notifications and how often the screen updates.</p>
+        <div class="opt"><span>"Warm" from<small>Card turns orange.</small></span><span style="flex:0"><input type="number" id="sWarm" style="width:70px"> °C</span></div>
+        <div class="opt"><span>"Hot / throttling" from<small>Card turns red; dashed line in the chart.</small></span><span style="flex:0"><input type="number" id="sHot" style="width:70px"> °C</span></div>
+        <div class="opt"><span>Notify me when a run finishes<small>Mac notification, also when the app is in the background.</small></span><input type="checkbox" id="sNotifyDone"></div>
+        <div class="opt"><span>Notify me when the board gets hot</span><input type="checkbox" id="sNotifyHot"></div>
+        <div class="opt"><span>Screen refresh</span><div class="seg" id="sRefresh"></div></div>
+        <div class="opt"><span>Ask the board every<small>Idle / while measuring. Longer = lighter on the board.</small></span><span style="flex:0;white-space:nowrap"><input type="number" id="sPoll" style="width:62px"> / <input type="number" id="sPollM" style="width:62px"> s</span></div>
+        <div class="row" style="margin-top:8px"><button class="primary" id="sSavePoll">Save refresh</button><span id="sPollOk"></span></div>
+      </div>
+      <div class="card"><h3>🔌 Connection</h3><p class="help">Where the board and the files are. Test before saving.</p>
+        <div class="opt"><span>Board (SSH name or user@ip)<small>"estigia" is the shortcut set up in ~/.ssh/config.</small></span><input id="sHost" class="mono" style="width:190px"></div>
+        <div class="opt"><span>Benchmark folder on the board</span><input id="sBenchDir" class="mono" style="width:250px"></div>
+        <div class="opt"><span>Runs folder on the Mac<small>Where "Copy to Mac" puts the runs and Results reads them.</small></span><input id="sLocal" class="mono" style="width:250px"></div>
+        <div class="row" style="margin-top:8px"><button id="sTest">Test connection</button><button class="primary" id="sSaveConn">Save</button><span id="sConnOk" class="small"></span></div>
+      </div>
+      <div class="card"><h3>▶️ New benchmark defaults</h3><p class="help">Pre-filled values in the Benchmarks queue.</p>
+        <div class="opt"><span>Room temperature</span><span style="flex:0"><input type="number" id="sAmb" style="width:70px"> °C</span></div>
+        <div class="opt"><span>Note</span><input id="sNote" style="width:250px"></div>
+        <div class="opt"><span>Thinking (Qwen)</span><select id="sThink"><option value="">model default</option><option value="off">off</option><option value="on">on</option></select></div>
+      </div>
+      <div class="card"><h3>📄 Comparison report</h3><p class="help">What the exported PDF / Excel contains and how the overall ranking weighs each metric.</p>
+        <div class="sub2">Files</div><div class="checks" id="sFormats"></div>
+        <div class="sub2">PDF pages</div><div class="checks" id="sSections"></div>
+        <div class="sub2">Ranking weights</div><div id="sWeights"></div><p class="help">0 leaves a metric out. Percentages are the share of the total.</p>
+        <div class="row" style="margin-top:8px"><button id="sWDefault">Default weights</button><button class="primary" id="sSaveRep">Save report settings</button><span id="sRepOk"></span></div>
+      </div>
+      <div class="card"><h3>🔄 Updates</h3><p class="help">After a new version of Estigia Lab is copied to the BENCHAPPV1 folder, restart it so it loads the new code. Benchmarks on the board are not affected.</p>
+        <div class="row"><button id="sRestart">Restart Estigia Lab</button><span id="sRestartOk" class="small"></span></div>
+      </div>
+      <div class="card"><h3>💾 Backup</h3><p class="help">Take your look and layout to another Mac, or start again.</p>
+        <div class="row"><button id="sExport">Download my settings</button><label class="btn">Load settings<input type="file" id="sImport" accept=".json" hidden></label><button id="sReset">Reset look and layout</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
