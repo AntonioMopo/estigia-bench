@@ -749,19 +749,29 @@ def doc_version_section(df, DOC):
 def other_models_section(df, R, OTHER):
     """Same RAG (same retrieval) with other models: what changes is only the generation."""
     import rag_report
-    rows = []
+    rows, stats = [], []
     for r in [R] + sorted(OTHER, key=lambda x: x["meta"].get("model", "")):
         d = df if r is R else rag_report.load(r["dir"])[0]
         pos, neg = d[~d.negative], d[d.negative]
-        rows.append(f"<tr><td>{esc(r['meta'].get('model'))}{' · thinking ' + esc(str(r['meta'].get('think'))) if r['meta'].get('think') else ''}</td>"
-                    f"<td class='n'>{100 * pos.hit.mean():.0f} %</td><td class='n'>{d.d_ttft.median():+.1f} s</td>"
-                    f"<td class='n'>{d.n_rag.median():.0f}</td><td class='n'>{100 * neg.abstains_rag.mean():.0f} %</td>"
-                    f"<td class='n'>{100 * (d.n_rag >= 300).mean():.0f} %</td></tr>")
-    return ("<h2>6 · Same RAG, other models</h2><p>The retrieval does not depend on the model (same index, same passages), so the evidence "
-            "column must match across models; everything else is the model.</p><table><tr><th>Model</th><th class='n'>Evidence found</th>"
-            "<th class='n'>Extra wait to first word</th><th class='n'>Answer tokens (median)</th><th class='n'>No answer in docs: says it does not know</th>"
-            "<th class='n'>Answers cut at 300 tokens</th></tr>" + "".join(rows) + "</table>"
-            "<p class='small'>Answer quality of these models (faithfulness, correctness) is left to the judge.</p>")
+        st = dict(model=str(r["meta"].get("model")), hit=100 * pos.hit.mean(), ttft=d.ttft_rag.median(), dttft=d.d_ttft.median(),
+                  e2e=d.e2e_rag.median(), e2e_no=d.e2e_no.median(), pp=d.pp_rag.median(), ntok=d.n_rag.median(),
+                  abst=100 * neg.abstains_rag.mean())
+        stats.append(st)
+        rows.append(f"<tr><td>{esc(st['model'])}</td><td class='n'>{st['hit']:.0f} %</td><td class='n'>{st['pp']:.0f}</td>"
+                    f"<td class='n'>{st['ttft']:.1f} s ({st['dttft']:+.1f})</td><td class='n'>{st['e2e']:.1f} s</td>"
+                    f"<td class='n'>{st['e2e_no']:.1f} s</td><td class='n'>{st['ntok']:.0f}</td><td class='n'>{st['abst']:.0f} %</td></tr>")
+    fast = min(stats, key=lambda x: x["e2e"])
+    H = ("<h2 class='pb'>6 · Same RAG, other models</h2><p>Same index, same passages and same questions with the two Qwen 3.5 models "
+         "(thinking off). The search does not depend on the model, so the evidence column must match: it does.</p>"
+         "<table><tr><th>Model</th><th class='n'>Evidence found</th><th class='n'>Reads (tok/s)</th>"
+         "<th class='n'>First word with RAG (extra)</th><th class='n'>Full answer with RAG</th><th class='n'>Full answer without RAG</th>"
+         "<th class='n'>Answer tokens</th><th class='n'>No answer in docs: says it does not know</th></tr>" + "".join(rows) + "</table>"
+         f"<div class='callout'><b>With RAG the fastest is {esc(fast['model'])}</b>: full answer in {fast['e2e']:.1f} s. With RAG most of the "
+         "time goes into reading the ~700-token context, and qwen3.5 0.8b reads about three times faster than gemma; answers are short "
+         "(about 10–20 tokens), so its slower writing barely matters. Without RAG the order flips, because long answers make writing speed "
+         "count. Whether the Qwen answers are as good is for the judge (section 4): speed alone does not pick the model.</div>"
+         "<p class='small'>Medians over the 88 paired requests of each run. Same conditions as the gemma run.</p>")
+    return H
 
 def _pct(c):
     n = len(c)

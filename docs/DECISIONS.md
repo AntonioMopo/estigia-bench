@@ -212,7 +212,7 @@ Everything for the team and the Drive in English; code may stay in Spanish. Repo
 | P1 | Synthetic speed overstates Qwen 0.8B | 12.2 vs 7.7 tok/s (D32) | Realistic text in S3–S9, or S10/S11 as reference speed |
 | P2 | Passes overloaded with Qwen | 45 % / 22 % served; 18–20 requests hit the 900 s timeout | Gemma; parallel mode test (D5); drop requests after LOS instead of waiting 900 s; shorter answer cap |
 | P3 | Thinking eats the answer | 0 % visible with thinking on | Keep thinking off for chat; if reasoning is wanted, a larger cap only for it and its cost measured |
-| P4 | RAG adds ~14 s before the first word | +693 prompt tokens at ~49 tok/s prefill | D30 sweep: chunks of 400, k = 2, sentence trimming; skip RAG for chat questions with a similarity threshold |
+| P4 | RAG adds ~14 s before the first word (gemma) | +693 prompt tokens at ~42 tok/s reading | D30 sweep: chunks of 400, k = 2, sentence trimming; skip RAG for chat questions with a similarity threshold. Model choice matters too: qwen3.5 0.8b reads ~3× faster and answers with RAG in 6.9 s (first word +4.6 s) vs gemma 16.0 s (+14.3 s); its answer quality still needs the judge (14 Dec runs) |
 | P5 | Spanish search is weak | Evidence found es 63 % vs en 80 % | Translate the question to English before searching; a multilingual embedding with better Spanish; hybrid with BM25 |
 | P6 | Without the right passage the answer is always wrong | 0/9 correct | Fix P5 first; then retrieval quality is the main lever |
 | P7 | Gemma answers a neighbouring question or copies tables | 868 MHz chosen vs dropped; 20 Wh vs 11.7 h; raw table row | Prompt that asks to answer only the question asked; passage titles in the context; measure at scale with the judge |
